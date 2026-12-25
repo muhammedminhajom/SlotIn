@@ -1,0 +1,613 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard Overview — SlotIn Admin</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary-30': '#5B00C5',
+        'primary-40': '#7331DF',
+        'primary-50': '#8D51FA',
+        'primary-60': '#A476FF',
+        'primary-80': '#D3BBFF',
+        'primary-90': '#EBDDFF',
+        'primary-95': '#F7EDFF',
+        'secondary-40': '#006A61',
+        'secondary-50': '#00867B',
+        'secondary-60': '#29A195',
+        'secondary-90': '#89F5E7',
+        'secondary-95': '#B3FFF3',
+        'tertiary-50': '#C45600',
+        'tertiary-60': '#EC6A06',
+        'tertiary-90': '#FFDBCA',
+        'tertiary-95': '#FFEDE6',
+        'coral-50': '#E02F51',
+        'coral-60': '#FF516A',
+        'coral-90': '#FFDADB',
+        'coral-95': '#FFECEC',
+        'lavender-95': '#F5F4FB',
+        'neutral-30': '#38485D',
+        'neutral-40': '#505F76',
+        'neutral-50': '#68788F',
+        'neutral-80': '#B7C8E1',
+        'neutral-90': '#D3E4FE',
+        'neutral-95': '#EAF1FF',
+        'light-primary': '#5300B7',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#6D28D9',
+        'light-on-primary-container': '#FFFFFF',
+        'light-secondary': '#006A61',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#86F2E4',
+        'light-on-secondary-container': '#006F66',
+        'light-tertiary': '#6F2D00',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#943F00',
+        'light-on-tertiary-container': '#FFC2A4',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-coral': '#BC0B3B',
+        'light-on-coral': '#FFFFFF',
+        'light-coral-container': '#FFDADB',
+        'light-on-coral-container': '#40000D',
+        'light-background': '#F5F4FB',
+        'light-on-background': '#0B1C30',
+        'light-surface': '#F8F9FF',
+        'light-surface-dim': '#E5EEFF',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#EFF4FF',
+        'light-surface-container': '#E5EEFF',
+        'light-surface-container-high': '#DCE9FF',
+        'light-surface-container-highest': '#D3E4FE',
+        'light-on-surface': '#0B1C30',
+        'light-surface-variant': '#E9DFF4',
+        'light-on-surface-variant': '#4A4455',
+        'light-outline': '#7B7486',
+        'light-outline-variant': '#E2DFF0',
+        'light-inverse-surface': '#213145',
+        'light-inverse-on-surface': '#EAF1FF',
+        'light-inverse-primary': '#D3BBFF',
+        'dark-primary': '#D3BBFF',
+        'dark-on-primary': '#3F008D',
+        'dark-primary-container': '#6D28D9',
+        'dark-on-primary-container': '#DAC5FF',
+        'dark-secondary': '#6BD8CB',
+        'dark-on-secondary': '#003732',
+        'dark-secondary-container': '#29A195',
+        'dark-on-secondary-container': '#001D1A',
+        'dark-tertiary': '#FFB690',
+        'dark-on-tertiary': '#552100',
+        'dark-tertiary-container': '#943F00',
+        'dark-on-tertiary-container': '#FFC2A4',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-coral': '#FFB2B7',
+        'dark-on-coral': '#67001B',
+        'dark-coral-container': '#92002A',
+        'dark-on-coral-container': '#FFDADB',
+        'dark-background': '#031427',
+        'dark-on-background': '#D3E4FE',
+        'dark-surface': '#031427',
+        'dark-surface-dim': '#031427',
+        'dark-surface-bright': '#2A3A4F',
+        'dark-surface-container-lowest': '#000F21',
+        'dark-surface-container-low': '#0B1C30',
+        'dark-surface-container': '#102034',
+        'dark-surface-container-high': '#1B2B3F',
+        'dark-surface-container-highest': '#26364A',
+        'dark-on-surface': '#D3E4FE',
+        'dark-surface-variant': '#4A4455',
+        'dark-on-surface-variant': '#CCC3D7',
+        'dark-outline': '#958DA1',
+        'dark-outline-variant': '#4A4455',
+        'dark-inverse-surface': '#D3E4FE',
+        'dark-inverse-on-surface': '#213145',
+        'dark-inverse-primary': '#7331DF',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Poppins"', 'sans-serif'],
+        'headline': ['"Poppins"', 'sans-serif'],
+        'title': ['"Poppins"', 'sans-serif'],
+        'body': ['"Lato"', 'sans-serif'],
+        'label': ['"Poppins"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700&amp;family=Lato:wght@400;700&amp;family=Spline+Sans+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-background text-light-on-surface font-body min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <div class="max-w-[1440px] mx-auto p-gutter-xl flex gap-6 min-h-[1024px] items-stretch" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Left Sidebar -->
+    <aside class="w-60 shrink-0 bg-light-surface-container-lowest rounded-lg p-5 shadow-sm flex flex-col justify-between min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="flex flex-col gap-6">
+        <!-- Brand Logo -->
+        <div class="flex items-center gap-3 px-2 pt-1">
+          <div class="w-9 h-9 rounded-DEFAULT bg-light-primary-container flex items-center justify-center text-light-on-primary-container">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="8" cy="8" r="4" fill="currentColor" fill-opacity="0.9"></circle>
+              <circle cx="16.5" cy="9.5" r="2.5" fill="#29A195"></circle>
+              <path d="M5 16.5C5 14.567 6.567 13 8.5 13H15.5C17.433 13 19 14.567 19 16.5C19 18.433 17.433 20 15.5 20H8.5C6.567 20 5 18.433 5 16.5Z" fill="currentColor"></path>
+            </svg>
+          </div>
+          <div>
+            <span class="font-headline text-title-lg text-light-on-surface block leading-none" data-design-text-token="title-lg">SlotIn</span>
+            <span class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Admin Dashboard</span>
+          </div>
+        </div>
+
+        <!-- Navigation -->
+        <nav aria-label="Main navigation" class="flex flex-col gap-1">
+          <a href="#" class="flex items-center gap-3 px-3.5 py-2.5 rounded-DEFAULT bg-primary-95 text-light-primary font-label text-label-lg">
+            <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: &#39;FILL&#39; 1;">dashboard</span>
+            <span data-design-text-token="label-lg">Dashboard</span>
+          </a>
+          <a href="#" class="flex items-center gap-3 px-3.5 py-2.5 rounded-DEFAULT text-light-on-surface-variant hover:bg-primary-95/60 hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]">group</span>
+            <span data-design-text-token="label-lg">Users</span>
+          </a>
+          <a href="#" class="flex items-center gap-3 px-3.5 py-2.5 rounded-DEFAULT text-light-on-surface-variant hover:bg-primary-95/60 hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]">sports_soccer</span>
+            <span data-design-text-token="label-lg">Matches</span>
+          </a>
+          <a href="#" class="flex items-center gap-3 px-3.5 py-2.5 rounded-DEFAULT text-light-on-surface-variant hover:bg-primary-95/60 hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]">location_on</span>
+            <span data-design-text-token="label-lg">Venues</span>
+          </a>
+          <a href="#" class="flex items-center gap-3 px-3.5 py-2.5 rounded-DEFAULT text-light-on-surface-variant hover:bg-primary-95/60 hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]">category</span>
+            <span data-design-text-token="label-lg">Categories</span>
+          </a>
+          <a href="#" class="flex items-center gap-3 px-3.5 py-2.5 rounded-DEFAULT text-light-on-surface-variant hover:bg-primary-95/60 hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]">diversity_3</span>
+            <span data-design-text-token="label-lg">Newcomer Pools</span>
+          </a>
+          <a href="#" class="flex items-center gap-3 px-3.5 py-2.5 rounded-DEFAULT text-light-on-surface-variant hover:bg-primary-95/60 hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]">flag</span>
+            <span data-design-text-token="label-lg">Reports</span>
+          </a>
+          <a href="#" class="flex items-center gap-3 px-3.5 py-2.5 rounded-DEFAULT text-light-on-surface-variant hover:bg-primary-95/60 hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]">insights</span>
+            <span data-design-text-token="label-lg">Analytics</span>
+          </a>
+          <a href="#" class="flex items-center gap-3 px-3.5 py-2.5 rounded-DEFAULT text-light-on-surface-variant hover:bg-primary-95/60 hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]">campaign</span>
+            <span data-design-text-token="label-lg">Announcements</span>
+          </a>
+          <a href="#" class="flex items-center gap-3 px-3.5 py-2.5 rounded-DEFAULT text-light-on-surface-variant hover:bg-primary-95/60 hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]">settings</span>
+            <span data-design-text-token="label-lg">Settings</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="px-3 pt-4 border-t border-light-outline-variant">
+        <p class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">SlotIn Operations</p>
+        <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Thiruvananthapuram Hub</p>
+      </div>
+    </aside>
+
+    <!-- Main Content + Right Rail -->
+    <div class="flex-1 flex flex-col gap-6 min-w-0">
+      <!-- Top Bar -->
+      <header class="flex items-center justify-between gap-6">
+        <div>
+          <h1 class="font-headline text-headline-lg text-light-on-surface" data-design-text-token="headline-lg">Dashboard</h1>
+          <p class="font-body text-body-md text-light-on-surface-variant" data-design-text-token="body-md">Welcome to SlotIn Admin — Thiruvananthapuram &amp; Kerala overview</p>
+        </div>
+
+        <div class="flex items-center gap-4">
+          <div class="relative w-72">
+            <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3.5 top-1/2 -translate-y-1/2">search</span>
+            <input type="search" placeholder="Search matches, users, venues..." aria-label="Global search" class="w-full rounded-full border-0 bg-light-surface-container-lowest pl-10 pr-4 py-2.5 font-body text-body-md text-light-on-surface shadow-sm placeholder:text-light-on-surface-variant focus:ring-2 focus:ring-primary-50">
+          </div>
+
+          <button type="button" aria-label="Notifications" class="relative w-10 h-10 rounded-full bg-light-surface-container-lowest shadow-sm flex items-center justify-center text-light-on-surface-variant hover:text-light-primary">
+            <span class="material-symbols-outlined text-[20px]">notifications</span>
+            <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" class="absolute -top-1 -right-1 inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-light-coral text-light-on-coral font-label text-label-sm tabular-nums">4</span>
+          </button>
+
+          <button type="button" aria-label="Messages" class="relative w-10 h-10 rounded-full bg-light-surface-container-lowest shadow-sm flex items-center justify-center text-light-on-surface-variant hover:text-light-primary">
+            <span class="material-symbols-outlined text-[20px]">chat_bubble_outline</span>
+            <span class="absolute -top-1 -right-1 inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-light-primary-container text-light-on-primary-container font-label text-label-sm tabular-nums">2</span>
+          </button>
+
+          <img src="images/image_1.png" alt="Ananya Menon" class="w-10 h-10 rounded-full object-cover shadow-sm">
+        </div>
+      </header>
+
+      <!-- Body Grid: Center Analytics + Right Rail -->
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <!-- Center Column (8 cols) -->
+        <main class="xl:col-span-8 flex flex-col gap-6">
+          <!-- 4 Sparkline Stat Cards -->
+          <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+            <!-- Total Users -->
+            <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest rounded-lg p-5 shadow-sm flex flex-col justify-between gap-3 h-full">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Total Users</p>
+                  <p class="font-headline text-headline-md text-light-on-surface tabular-nums mt-0.5" data-design-text-token="headline-md">4,820</p>
+                </div>
+                <svg class="w-14 h-9 shrink-0" viewBox="0 0 60 36" fill="none" aria-hidden="true">
+                  <path d="M2 28 L12 22 L20 26 L30 14 L40 18 L50 8 L58 11" stroke="#29A195" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path>
+                </svg>
+              </div>
+              <p class="font-label text-label-sm text-light-secondary tabular-nums" data-design-text-token="label-sm">+12.4% vs last week</p>
+            </article>
+
+            <!-- New Signups -->
+            <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest rounded-lg p-5 shadow-sm flex flex-col justify-between gap-3 h-full">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">New Signups</p>
+                  <p class="font-headline text-headline-md text-light-on-surface tabular-nums mt-0.5" data-design-text-token="headline-md">342</p>
+                </div>
+                <svg class="w-14 h-9 shrink-0" viewBox="0 0 60 36" fill="none" aria-hidden="true">
+                  <path d="M2 26 L12 18 L22 21 L32 10 L42 15 L52 6 L58 9" stroke="#8D51FA" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path>
+                </svg>
+              </div>
+              <p class="font-label text-label-sm text-light-primary tabular-nums" data-design-text-token="label-sm">+24.1% vs last week</p>
+            </article>
+
+            <!-- Active Matches -->
+            <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest rounded-lg p-5 shadow-sm flex flex-col justify-between gap-3 h-full">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Active Matches</p>
+                  <p class="font-headline text-headline-md text-light-on-surface tabular-nums mt-0.5" data-design-text-token="headline-md">128</p>
+                </div>
+                <svg class="w-14 h-9 shrink-0" viewBox="0 0 60 36" fill="none" aria-hidden="true">
+                  <path d="M2 14 L12 19 L22 12 L32 23 L42 17 L52 24 L58 19" stroke="#FF516A" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path>
+                </svg>
+              </div>
+              <p class="font-label text-label-sm text-light-coral tabular-nums" data-design-text-token="label-sm">-3.2% vs last week</p>
+            </article>
+
+            <!-- Slot Fill Rate -->
+            <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest rounded-lg p-5 shadow-sm flex flex-col justify-between gap-3 h-full">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Slot Fill Rate</p>
+                  <p class="font-headline text-headline-md text-light-on-surface tabular-nums mt-0.5" data-design-text-token="headline-md">86.4%</p>
+                </div>
+                <svg class="w-14 h-9 shrink-0" viewBox="0 0 60 36" fill="none" aria-hidden="true">
+                  <path d="M2 30 L14 25 L24 22 L34 15 L44 16 L52 8 L58 5" stroke="#EC6A06" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path>
+                </svg>
+              </div>
+              <p class="font-label text-label-sm text-light-secondary tabular-nums" data-design-text-token="label-sm">+5.8% vs last week</p>
+            </article>
+          </section>
+
+          <!-- Large Line Chart: Matches and Signups -->
+          <section class="bg-light-surface-container-lowest rounded-lg p-6 shadow-sm flex flex-col gap-4">
+            <div class="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h2 class="font-title text-title-lg text-light-on-surface" data-design-text-token="title-lg">Matches and Signups</h2>
+                <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Daily activity across Thiruvananthapuram, Kochi &amp; Kozhikode</p>
+              </div>
+              <div class="flex items-center gap-5">
+                <span class="inline-flex items-center gap-2 font-label text-label-sm text-light-on-surface-variant">
+                  <span class="w-2.5 h-2.5 rounded-full bg-secondary-60"></span>
+                  <span data-design-text-token="label-sm">Matches Hosted</span>
+                </span>
+                <span class="inline-flex items-center gap-2 font-label text-label-sm text-light-on-surface-variant">
+                  <span class="w-2.5 h-2.5 rounded-full bg-tertiary-60"></span>
+                  <span data-design-text-token="label-sm">Newcomer Signups</span>
+                </span>
+              </div>
+            </div>
+
+            <div class="relative pt-2">
+              <svg class="w-full h-56" viewBox="0 0 680 200" fill="none" aria-label="Matches and Signups line chart">
+                <!-- Grid lines -->
+                <line x1="40" y1="30" x2="660" y2="30" stroke="#E2DFF0" stroke-dasharray="4 4"></line>
+                <line x1="40" y1="80" x2="660" y2="80" stroke="#E2DFF0" stroke-dasharray="4 4"></line>
+                <line x1="40" y1="130" x2="660" y2="130" stroke="#E2DFF0" stroke-dasharray="4 4"></line>
+                <line x1="40" y1="175" x2="660" y2="175" stroke="#E2DFF0"></line>
+                <!-- Y labels -->
+                <text x="8" y="34" fill="#68788F" font-size="11" font-family="Lato">120</text>
+                <text x="14" y="84" fill="#68788F" font-size="11" font-family="Lato">80</text>
+                <text x="14" y="134" fill="#68788F" font-size="11" font-family="Lato">40</text>
+                <text x="20" y="178" fill="#68788F" font-size="11" font-family="Lato">0</text>
+                <!-- Teal line (Matches) -->
+                <path d="M50 142 C100 120, 140 96, 190 105 C240 114, 280 65, 340 72 C395 79, 430 42, 485 52 C540 62, 595 36, 650 28" stroke="#29A195" stroke-width="3" stroke-linecap="round"></path>
+                <!-- Orange line (Signups) -->
+                <path d="M50 158 C100 148, 140 132, 190 138 C240 144, 280 108, 340 118 C395 128, 430 88, 485 96 C540 104, 595 78, 650 68" stroke="#EC6A06" stroke-width="3" stroke-linecap="round"></path>
+                <!-- Highlight point -->
+                <line x1="340" y1="30" x2="340" y2="175" stroke="#8D51FA" stroke-dasharray="3 3"></line>
+                <circle cx="340" cy="72" r="6" fill="#29A195" stroke="#FFFFFF" stroke-width="2.5"></circle>
+                <circle cx="340" cy="118" r="5" fill="#EC6A06" stroke="#FFFFFF" stroke-width="2"></circle>
+                <!-- X labels -->
+                <text x="44" y="194" fill="#68788F" font-size="11" font-family="Lato">Mon</text>
+                <text x="142" y="194" fill="#68788F" font-size="11" font-family="Lato">Tue</text>
+                <text x="240" y="194" fill="#68788F" font-size="11" font-family="Lato">Wed</text>
+                <text x="330" y="194" fill="#0B1C30" font-size="11" font-weight="700" font-family="Lato">Thu</text>
+                <text x="435" y="194" fill="#68788F" font-size="11" font-family="Lato">Fri</text>
+                <text x="535" y="194" fill="#68788F" font-size="11" font-family="Lato">Sat</text>
+                <text x="635" y="194" fill="#68788F" font-size="11" font-family="Lato">Sun</text>
+              </svg>
+
+              <!-- Floating Tooltip Card -->
+              <div class="absolute top-3 left-[44%] bg-light-inverse-surface text-light-inverse-on-surface rounded-DEFAULT px-3.5 py-2 shadow-md">
+                <p class="font-label text-label-sm tabular-nums" data-design-text-token="label-sm">84 Matches • 52 Signups</p>
+                <p class="font-body text-body-sm opacity-80" data-design-text-token="body-sm">Thursday Peak</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- Bottom Charts Row: Bar Chart + Donut Chart -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+            <!-- Bar Chart: Slots Filled This Week -->
+            <section class="bg-light-surface-container-lowest rounded-lg p-6 shadow-sm flex flex-col justify-between gap-4 h-full">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <h2 class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Slots Filled This Week</h2>
+                  <p class="font-headline text-headline-md text-light-on-surface tabular-nums mt-1" data-design-text-token="headline-md">1,428 <span class="font-label text-label-sm text-light-secondary">+9.4%</span></p>
+                </div>
+                <span class="font-label text-label-sm text-light-primary" data-design-text-token="label-sm">Sun – Sat</span>
+              </div>
+
+              <div class="relative flex items-end justify-between gap-3 h-40 pt-8 px-1">
+                <div class="flex-1 flex flex-col items-center gap-2">
+                  <div class="w-full h-24 rounded-t-sm bg-primary-90"></div>
+                  <span class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Sun</span>
+                </div>
+                <div class="flex-1 flex flex-col items-center gap-2">
+                  <div class="w-full h-16 rounded-t-sm bg-primary-90"></div>
+                  <span class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Mon</span>
+                </div>
+                <div class="flex-1 flex flex-col items-center gap-2">
+                  <div class="w-full h-20 rounded-t-sm bg-primary-90"></div>
+                  <span class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Tue</span>
+                </div>
+                <div class="flex-1 flex flex-col items-center gap-2 relative">
+                  <div class="absolute -top-9 bg-light-inverse-surface text-light-inverse-on-surface rounded-sm px-2.5 py-1 shadow-md whitespace-nowrap">
+                    <span class="font-label text-label-sm tabular-nums" data-design-text-token="label-sm">294 slots</span>
+                  </div>
+                  <div class="w-full h-28 rounded-t-sm bg-light-primary-container"></div>
+                  <span class="font-label text-label-sm text-light-on-surface" data-design-text-token="label-sm">Wed</span>
+                </div>
+                <div class="flex-1 flex flex-col items-center gap-2">
+                  <div class="w-full h-20 rounded-t-sm bg-primary-90"></div>
+                  <span class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Thu</span>
+                </div>
+                <div class="flex-1 flex flex-col items-center gap-2">
+                  <div class="w-full h-24 rounded-t-sm bg-primary-90"></div>
+                  <span class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Fri</span>
+                </div>
+                <div class="flex-1 flex flex-col items-center gap-2">
+                  <div class="w-full h-32 rounded-t-sm bg-primary-90"></div>
+                  <span class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Sat</span>
+                </div>
+              </div>
+            </section>
+
+            <!-- Donut Chart: Matches by Sport -->
+            <section class="bg-light-surface-container-lowest rounded-lg p-6 shadow-sm flex flex-col justify-between gap-4 h-full">
+              <div class="flex items-center justify-between">
+                <h2 class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Matches by Sport</h2>
+                <span class="font-label text-label-sm text-light-primary" data-design-text-token="label-sm">This Month</span>
+              </div>
+
+              <div class="flex items-center justify-center gap-6">
+                <svg class="w-36 h-36 shrink-0" viewBox="0 0 120 120" aria-label="Matches by Sport donut chart">
+                  <circle cx="60" cy="60" r="44" fill="none" stroke="#8D51FA" stroke-width="18" stroke-dasharray="105 276" stroke-dashoffset="0"></circle>
+                  <circle cx="60" cy="60" r="44" fill="none" stroke="#29A195" stroke-width="18" stroke-dasharray="76 276" stroke-dashoffset="-105"></circle>
+                  <circle cx="60" cy="60" r="44" fill="none" stroke="#FF516A" stroke-width="18" stroke-dasharray="55 276" stroke-dashoffset="-181"></circle>
+                  <circle cx="60" cy="60" r="44" fill="none" stroke="#EC6A06" stroke-width="18" stroke-dasharray="40 276" stroke-dashoffset="-236"></circle>
+                </svg>
+
+                <div class="flex flex-col gap-2.5">
+                  <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-primary-50"></span>
+                    <span class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Badminton</span>
+                    <span class="font-label text-label-sm text-light-on-surface tabular-nums ml-auto" data-design-text-token="label-sm">186</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-secondary-60"></span>
+                    <span class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Football</span>
+                    <span class="font-label text-label-sm text-light-on-surface tabular-nums ml-auto" data-design-text-token="label-sm">134</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-coral-60"></span>
+                    <span class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Cricket</span>
+                    <span class="font-label text-label-sm text-light-on-surface tabular-nums ml-auto" data-design-text-token="label-sm">96</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-tertiary-60"></span>
+                    <span class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Others</span>
+                    <span class="font-label text-label-sm text-light-on-surface tabular-nums ml-auto" data-design-text-token="label-sm">72</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- AI Insights Card -->
+          <section data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-light-surface-container-lowest rounded-lg p-6 shadow-sm flex flex-col gap-4">
+            <div class="flex items-center justify-between gap-3">
+              <div class="flex items-center gap-2.5">
+                <span class="w-8 h-8 rounded-full bg-primary-95 text-light-primary flex items-center justify-center">
+                  <span class="material-symbols-outlined text-[18px]">auto_awesome</span>
+                </span>
+                <div>
+                  <h2 class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">AI Insights</h2>
+                  <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Weekly trend summary for Kerala launch cities</p>
+                </div>
+              </div>
+            </div>
+            <p class="font-body text-body-md text-light-on-surface" data-design-text-token="body-md">
+              Badminton slots fill 40% faster on weekends in Thiruvananthapuram, while Technopark newcomers are requesting more beginner-friendly evening doubles.
+            </p>
+            <div class="flex flex-wrap items-center gap-3">
+              <button type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-DEFAULT bg-primary-95 text-light-primary font-label text-label-md hover:bg-primary-90 transition-colors duration-state-change">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">auto_awesome</span>
+                <span data-design-text-token="label-md">Add 3 Evening Badminton Matches</span>
+              </button>
+              <button type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-DEFAULT border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-primary-95/50 transition-colors duration-state-change">
+                <span data-design-text-token="label-md">Auto-Group 14 Waiting Newcomers</span>
+              </button>
+            </div>
+          </section>
+        </main>
+
+        <!-- Right Column (4 cols): Top Sports, Pending Reports, Latest Activity -->
+        <aside class="xl:col-span-4 flex flex-col gap-6">
+          <!-- Top Sports -->
+          <section class="bg-light-surface-container-lowest rounded-lg p-6 shadow-sm flex flex-col gap-4">
+            <h2 class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Top Sports</h2>
+            <div class="flex flex-col gap-3">
+              <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                  <span class="w-9 h-9 rounded-DEFAULT bg-primary-95 text-light-primary flex items-center justify-center"><span class="material-symbols-outlined text-[18px]">sports_tennis</span></span>
+                  <div>
+                    <p class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Badminton</p>
+                    <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Jimmy George &amp; 6 courts</p>
+                  </div>
+                </div>
+                <span class="font-label text-label-md text-light-secondary tabular-nums" data-design-text-token="label-md">94% fill</span>
+              </div>
+              <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                  <span class="w-9 h-9 rounded-DEFAULT bg-secondary-95 text-light-secondary flex items-center justify-center"><span class="material-symbols-outlined text-[18px]">sports_soccer</span></span>
+                  <div>
+                    <p class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Football (5s/7s)</p>
+                    <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Greenfield &amp; Kazhakootam</p>
+                  </div>
+                </div>
+                <span class="font-label text-label-md text-light-secondary tabular-nums" data-design-text-token="label-md">88% fill</span>
+              </div>
+              <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                  <span class="w-9 h-9 rounded-DEFAULT bg-tertiary-95 text-light-tertiary flex items-center justify-center"><span class="material-symbols-outlined text-[18px]">sports_cricket</span></span>
+                  <div>
+                    <p class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Cricket Nets</p>
+                    <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Kowdiar &amp; Kochi</p>
+                  </div>
+                </div>
+                <span class="font-label text-label-md text-light-on-surface-variant tabular-nums" data-design-text-token="label-md">79% fill</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Pending Reports -->
+          <section class="bg-light-surface-container-lowest rounded-lg p-6 shadow-sm flex flex-col gap-4">
+            <div class="flex items-center justify-between">
+              <h2 class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Pending Reports</h2>
+              <span class="px-2.5 py-0.5 rounded-full bg-coral-95 text-light-coral font-label text-label-sm tabular-nums" data-design-text-token="label-sm">3 urgent</span>
+            </div>
+            <div class="flex flex-col gap-3">
+              <div class="flex items-center justify-between gap-3 p-3 rounded-DEFAULT bg-light-surface">
+                <div>
+                  <p class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">No-show host dispute</p>
+                  <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Technopark Turf • 18m ago</p>
+                </div>
+                <span class="px-2.5 py-1 rounded-full bg-tertiary-95 text-light-tertiary font-label text-label-sm" data-design-text-token="label-sm">Warning</span>
+              </div>
+              <div class="flex items-center justify-between gap-3 p-3 rounded-DEFAULT bg-light-surface">
+                <div>
+                  <p class="font-title text-title-sm text-light-on-surface" data-design-text-token="title-sm">Duplicate promo spam</p>
+                  <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Kochi Running Club • 1h ago</p>
+                </div>
+                <span class="px-2.5 py-1 rounded-full bg-coral-95 text-light-coral font-label text-label-sm" data-design-text-token="label-sm">High</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Latest Activity Vertical Timeline -->
+          <section class="bg-light-surface-container-lowest rounded-lg p-6 shadow-sm flex flex-col gap-4">
+            <h2 class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Latest Activity</h2>
+            <ol class="relative border-l-2 border-primary-90 ml-2 pl-5 flex flex-col gap-5">
+              <li class="relative">
+                <span class="absolute -left-[27px] top-1 w-3 h-3 rounded-full bg-light-surface-container-lowest border-2 border-light-primary-container"></span>
+                <p class="font-label text-label-sm text-light-on-surface-variant tabular-nums" data-design-text-token="label-sm">Today, 10:42 AM</p>
+                <p class="font-body text-body-md text-light-on-surface mt-0.5" data-design-text-token="body-md">Arjun Nair created a 6v6 Football match at Greenfield Turf.</p>
+              </li>
+              <li class="relative">
+                <span class="absolute -left-[27px] top-1 w-3 h-3 rounded-full bg-light-surface-container-lowest border-2 border-light-primary-container"></span>
+                <p class="font-label text-label-sm text-light-on-surface-variant tabular-nums" data-design-text-token="label-sm">Today, 09:15 AM</p>
+                <p class="font-body text-body-md text-light-on-surface mt-0.5" data-design-text-token="body-md">AI grouped 6 newcomers into Technopark Badminton Pool #14.</p>
+              </li>
+              <li class="relative">
+                <span class="absolute -left-[27px] top-1 w-3 h-3 rounded-full bg-light-surface-container-lowest border-2 border-light-primary-container"></span>
+                <p class="font-label text-label-sm text-light-on-surface-variant tabular-nums" data-design-text-token="label-sm">Yesterday, 8:30 PM</p>
+                <p class="font-body text-body-md text-light-on-surface mt-0.5" data-design-text-token="body-md">Verified new venue: SmashPoint Arena, Kozhikode.</p>
+              </li>
+            </ol>
+          </section>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+
+
+</body></html>
