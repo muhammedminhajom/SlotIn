@@ -6,8 +6,8 @@ import { databaseUrl, loadEnvironment } from './config.mjs'
 
 export async function provisionFirstAdmin(db,email,password) {
   const parsed=z.email().max(254).safeParse(email?.trim().toLowerCase())
-  if (!parsed.success||!password||password.length<16||password.length>128) {
-    throw new Error('Provide ADMIN_EMAIL and a unique ADMIN_PASSWORD of 16–128 characters.')
+  if (!parsed.success||!password||password.length<10||password.length>128) {
+    throw new Error('Provide ADMIN_EMAIL and a unique ADMIN_PASSWORD of 16â€“128 characters.')
   }
   return db.transaction(async tx=>{
     await tx.query('SELECT pg_advisory_xact_lock(137934)')

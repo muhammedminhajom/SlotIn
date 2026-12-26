@@ -29,7 +29,7 @@ try {
   console.log(JSON.stringify({connection,permissions,pending,legacyFixtureMarkers:legacy.map(item=>item.key),administrators:admins},null,2))
   if (!connection.tls||pending.length||legacy.length||permissions.inaccessible_tables||permissions.tables_without_rls||!admins?.password_ready) process.exitCode=1
 } catch(error) {
-  console.error('Read-only database check failed.',error.message.startsWith('DATABASE_URL')?error.message:+    (error.code??'Check the database TLS trust chain and credentials.'))
+  console.error('Read-only database check failed.',error.message.startsWith('DATABASE_URL')?error.message:    (error.code??'Check the database TLS trust chain and credentials.'))
   process.exitCode=1
 } finally {
   await client?.end()
