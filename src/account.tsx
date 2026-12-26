@@ -1,7 +1,9 @@
+import { ThemeToggle } from './theme'
 import { useRef, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Eye, EyeOff, LockKeyhole, MapPin, Users } from 'lucide-react'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { ArrowLeft, ArrowRight, Eye, EyeOff, MapPin } from 'lucide-react'
 import { api, ApiError, useData, useStore } from './state'
+import { revision } from './legal'
 import { availability, dateText, reportCategories, type Match, type Preference, type Profile, type Venue } from './model'
 import { Avatar, Brand, Empty, ErrorBox, Header, MatchCard, Modal, SectionHead, Skeleton, SportIcon, Stepper, VenueCard, readPicture, useAction } from './ui'
 
@@ -9,34 +11,26 @@ function values(form:HTMLFormElement) {
  return Object.fromEntries(new FormData(form))
 }
 export function AuthPage({kind,admin=false}:{kind:'login'|'register'|'forgot'|'verify'|'reset';admin?:boolean}) {
- const {catalog,demo,google,refreshSession}=useStore()
+ const {catalog,google,refreshSession}=useStore()
  const [params]=useSearchParams()
  const navigate=useNavigate()
+ const location=useLocation()
  const [eye,setEye]=useState(false)
  const [error,setError]=useState('')
  const [message,setMessage]=useState('')
- const [demoLink,setDemoLink]=useState('')
  const [busy,setBusy]=useState(false)
+ const [reactivate,setReactivate]=useState(false)
  const submission=useRef(false)
- const code=params.get('token')
+ const tokenHash=new URLSearchParams(location.hash.slice(1)).get('token_hash')
+ const code=tokenHash||params.get('token')
  const googleResult=params.get('google')
  const oauthMessage:Record<string,string>={
   interrupted:'Google sign-in was interrupted. Try again.',unverified:'Google did not verify this email address.',
   unavailable:'Google sign-in is temporarily unavailable.',account_exists:'Sign in with your SlotIn password, then connect Google in Settings.',
-  link_email:'Select the Google account that uses your SlotIn email.'
+  link_email:'Select the Google account that uses your SlotIn email.',terms_required:'Accept the terms below to create an account with Google.'
  }
  const next=params.get('next')
  const title=kind==='login'?(admin?'Welcome back':'Welcome back to SlotIn'):kind==='register'?'Create your account':kind==='verify'?'Verify your email':kind==='reset'?'Choose a new password':'Reset your password'
- async function demoLogin() {
-  if(submission.current)return
-  submission.current=true;setBusy(true);setError('')
-  try {
-   const {destination}=await api<{destination:string}>('/auth/demo','POST',{admin})
-   await refreshSession(admin)
-   navigate(destination,{replace:true})
-  } catch(cause) {setError((cause as Error).message)}
-  finally{submission.current=false;setBusy(false)}
- }
  async function submit(event:FormEvent<HTMLFormElement>) {
   event.preventDefault()
   if(submission.current)return
@@ -45,47 +39,57 @@ export function AuthPage({kind,admin=false}:{kind:'login'|'register'|'forgot'|'v
   setError('');setMessage('');setBusy(true)
   try {
    if(kind==='login'){
-    const {destination}=await api<{destination:string}>('/auth/login','POST',{email:form.email,password:form.password,remember:form.remember==='on',admin})
+    const {destination}=await api<{destination:string}>('/auth/login','POST',{email:form.email,password:form.password,remember:form.remember==='on',admin,reactivate:form.reactivate==='on'})
     await refreshSession(admin)
-    const safe=next?.startsWith('/')&&!next.startsWith('//')&&!next.startsWith('/admin')&&!next.includes('\\')
-    navigate(!admin&&safe&&destination!=='/onboarding'?next!:destination,{replace:true})
+    const target=next?.startsWith('/')&&!next.startsWith('//')&&!/[\\\u0000-\u001f]/.test(next)?new URL(next,window.location.origin):null
+    const safe=target?.origin===window.location.origin&&!target.pathname.toLowerCase().startsWith('/admin')
+    navigate(!admin&&safe&&destination!=='/onboarding'?target.pathname+target.search+target.hash:destination,{replace:true})
    }else if(kind==='register'){
     if(form.confirm!==form.password)throw new Error('Passwords must match.')
-    const result=await api<{signedIn:boolean}>('/auth/register','POST',{email:form.email,password:form.password,name:form.name,city_id:form.city_id,phone:form.phone,terms:form.terms==='on'})
-    if(result.signedIn){await refreshSession();navigate('/onboarding',{replace:true})}
+    const result=await api<{verificationSent:boolean}>('/auth/register','POST',{email:form.email,password:form.password,name:form.name,city_id:form.city_id,phone:form.phone,terms:form.terms==='on'})
+    if(result.verificationSent===false)setError('Your account was created. Use the resend link to request verification in a minute.')
     else setMessage('Check your inbox for a verification link.')
    }else if((kind==='verify'||kind==='reset')&&code){
     if(kind==='reset'&&form.confirm!==form.password)throw new Error('Passwords must match.')
-    await api('/auth/redeem','POST',{token:code,purpose:kind,password:form.password})
+    await api('/auth/redeem','POST',{...(tokenHash?{token_hash:tokenHash}:{token:code}),purpose:kind,password:form.password})
+    navigate(location.pathname,{replace:true})
     setMessage(kind==='verify'?'Email verified. You can sign in.':'Password updated. You can sign in.')
    }else{
-    const result=await api<{demoLink?:string}>('/auth/forgot','POST',{email:form.email,purpose:kind==='verify'?'verify':'reset'})
-    setDemoLink(result.demoLink??'')
+    await api('/auth/forgot','POST',{email:form.email,purpose:kind==='verify'?'verify':'reset'})
     setMessage('If your account is eligible, check your inbox for a link.')
    }
   }catch(error){
    if(error instanceof ApiError&&error.code==='account_restricted')navigate('/account-restricted',{replace:true})
+   else if(error instanceof ApiError&&error.code==='account_deactivated'){setReactivate(true);setError(error.message)}
    else setError((error as Error).message)
   }finally{submission.current=false;setBusy(false)}
  }
  const needsEmail=kind==='login'||kind==='register'||kind==='forgot'||kind==='verify'&&!code
  const needsPassword=kind==='login'||kind==='register'||kind==='reset'&&Boolean(code)
  return <div className={'wrap page auth-page '+(admin?'admin-auth':'')}><div className="auth-shell">
-  <section className="auth-form"><Brand admin={admin}/><div><h1>{title}</h1><p>{admin?'Sign in to manage matches, newcomer pools and venues.':kind==='login'?'Pick up where you left off.':kind==='register'?'Find a game and meet the people you’ll play with.':'Use your account email or the link you received.'}</p></div>
+  <section className="auth-form"><div className="auth-brand-row"><Brand admin={admin} full/><ThemeToggle compact label="Sign-in and registration theme"/></div><div><h1>{title}</h1>{!admin&&<p>{kind==='login'?'Pick up where you left off.':kind==='register'?'Find a game and meet the people you’ll play with.':'Use your account email or the link you received.'}</p>}</div>
    <form className="form-stack" onSubmit={submit}>
     {kind==='register'&&<label>Full name<input name="name" autoComplete="name" required minLength={2} maxLength={80}/></label>}
-    {needsEmail&&<label>{admin?'Work email':'Email'}<input name="email" type="email" autoComplete="email" required/></label>}
+    {needsEmail&&<label>{admin?'Work email':'Email'}<input name="email" type="email" autoComplete={kind==='login'?'username':'email'} required/></label>}
     {kind==='register'&&<><label>Phone (optional)<input name="phone" type="tel" autoComplete="tel" maxLength={20}/></label><label>City<select aria-label="City" name="city_id" defaultValue="" required><option value="" disabled>Select city</option>{catalog?.cities.map(city=><option key={city.id} value={city.id}>{city.name}</option>)}</select></label></>}
     {needsPassword&&<label>Password<div className="input-with-button"><input aria-label="Password" required minLength={kind==='login'?undefined:10} maxLength={128} name="password" type={eye?'text':'password'} autoComplete={kind==='login'?'current-password':'new-password'}/><button type="button" className="icon-button" aria-label={eye?'Hide password':'Show password'} onClick={()=>setEye(!eye)}>{eye?<EyeOff size={18}/>:<Eye size={18}/>}</button></div></label>}
     {(kind==='register'||kind==='reset'&&code)&&<label>Confirm password<input name="confirm" required minLength={10} maxLength={128} type={eye?'text':'password'} autoComplete="new-password"/></label>}
     {kind==='login'&&<div className="auth-options"><label className="check"><input name="remember" type="checkbox"/>Remember me</label><Link className="text-link" to="/forgot-password">Forgot password?</Link></div>}
-    {kind==='register'&&<label className="check"><input name="terms" type="checkbox" required/><span>I agree to the <Link to="/terms">Terms</Link> and <Link to="/privacy-policy">Privacy Policy</Link>.</span></label>}
+    {kind==='login'&&reactivate&&<label className="check"><input name="reactivate" type="checkbox" required/>Reactivate my account</label>}
+    {kind==='login'&&params.has('deactivated')&&<p className="success" role="status">Your account is deactivated.</p>}
+    {kind==='register'&&<label className="check"><input name="terms" type="checkbox" required/><span>I agree to the <Link to="/terms" target="_blank" rel="noopener noreferrer">Terms and Conditions</Link> and acknowledge the <Link to="/privacy-policy" target="_blank" rel="noopener noreferrer">Privacy Policy</Link>.</span></label>}
     <ErrorBox message={error||(googleResult?oauthMessage[googleResult]:undefined)||(params.has('expired')?'Your session expired. Sign in again to continue.':undefined)}/>{message&&<p className="success">{message}</p>}
-    {demoLink&&<Link className="text-link" to={demoLink}>Open local demo reset link <ArrowRight size={14}/></Link>}
+    {kind==='register'&&error&&<Link className="text-link" to="/verify-email">Resend verification</Link>}
+
     {kind==='reset'&&!code?<Link to="/forgot-password" className="btn btn-outline">Request a reset link</Link>:<button disabled={busy} className="btn btn-primary">{busy?'Please wait…':kind==='login'?(admin?'Sign in to Console':'Log in'):kind==='register'?'Create account':kind==='verify'&&code?'Verify email':kind==='reset'?'Save new password':'Send email'} <ArrowRight size={17}/></button>}
+    {kind==='register'&&google&&<button className="btn btn-outline" type="button" disabled={busy} onClick={event=>{
+     const consent=event.currentTarget.form?.elements.namedItem('terms') as HTMLInputElement|null
+     if(consent?.checked)window.location.assign('/api/auth/google?terms='+revision)
+     else consent?.reportValidity()
+    }}>Create account with Google</button>}
    </form>
-   {demo&&kind==='login'&&<button className="btn btn-soft" type="button" disabled={busy} onClick={()=>void demoLogin()}>Sign in as demo {admin?'admin':'player'}</button>}
-   {google&&!admin&&kind==='login'&&<div className="stack"><a className="btn btn-outline" href="/api/auth/google">Continue with Google</a><small>New accounts are subject to the <Link className="text-link" to="/terms">Terms of Use</Link> and <Link className="text-link" to="/privacy-policy">Privacy Policy</Link>.</small></div>}
+
+   {google&&!admin&&kind==='login'&&<a className="btn btn-outline" href="/api/auth/google">Continue with Google</a>}
    {kind==='login'&&!admin?<div className="auth-options"><Link className="text-link" to="/register">Create an account</Link><Link className="text-link" to="/verify-email">Resend verification</Link></div>:<Link className="text-link" to={admin?'/':'/login'}><ArrowLeft size={16}/> {admin?'Back to SlotIn':'Back to login'}</Link>}
   </section><aside className="auth-picture"><img src="/media/newcomers.webp" alt="Players gathering at a local sports ground"/><div><MapPin size={18}/><h2>{admin?'SlotIn Operations':'Find Your Game. Meet Your Team.'}</h2></div></aside>
  </div></div>
@@ -188,32 +192,11 @@ export function SavedPage() {
   </>}
  </div>
 }
-export function Settings() {
- const {data:p,reload,error}=useData<Profile>('/profile')
- const {refreshSession,notify,google}=useStore()
- const [params]=useSearchParams()
- const [remove,setRemove]=useState(false)
- const {act}=useAction()
- const navigate=useNavigate()
- async function logout(){await api('/auth/logout','POST',{});await refreshSession();navigate('/')}
- async function changePreference(key:'notifications'|'public_profile',value:boolean){
-  if(!p)return
-  if(await act('/profile',{...p,availability:p.availability??[],notifications:p.notifications??true,[key]:value},'Preference saved','PUT')){reload();await refreshSession()}
- }
- return <div className="wrap page narrow"><Header title="Settings"/><ErrorBox message={error} retry={reload}/>
-  {p&&<section className="surface form-stack"><h2>Notifications and privacy</h2><label className="check"><input type="checkbox" checked={p.notifications??true} onChange={e=>void changePreference('notifications',e.target.checked)}/>Receive in-app notifications</label><label className="check"><input type="checkbox" checked={p.public_profile} onChange={e=>void changePreference('public_profile',e.target.checked)}/>Show my display name and photo to other players</label><h3>Blocked players</h3>{p.blocks.length?p.blocks.map(item=><div className="button-row" key={item.blocked_id}><span>{item.name}</span><button className="btn btn-soft" onClick={async()=>{if(await act('/blocks/'+item.blocked_id,{block:false},'Player unblocked'))reload()}}>Unblock</button></div>):<p>No blocked players.</p>}</section>}
-  {google&&<section className="surface stack spaced"><h2>Google sign-in</h2>{params.get('google')==='linked'?<p className="success">Google is connected.</p>:params.has('google')?<ErrorBox message="Google could not be linked. Choose the Google account with your SlotIn email."/>:null}<a className="btn btn-outline" href="/api/auth/google?link=1">Connect Google</a></section>}
-  {p?.has_password===false?<section className="surface stack spaced"><h2>Set a password</h2><p>Use an email reset link to set a password for your account.</p><Link className="btn btn-outline" to="/forgot-password">Request a password link</Link></section>:<form className="surface form-stack spaced" onSubmit={async e=>{e.preventDefault();const data=values(e.currentTarget);if(data.password!==data.confirm){notify('Passwords must match.');return}if(await act('/profile/password',data,'Password changed')){await refreshSession();navigate('/login')}}}><h2>Change Password</h2><label>Current password<input type="password" name="current" required autoComplete="current-password"/></label><label>New password<input type="password" name="password" required minLength={10} maxLength={128} autoComplete="new-password"/></label><label>Confirm new password<input type="password" name="confirm" required minLength={10} maxLength={128} autoComplete="new-password"/></label><button className="btn btn-primary">Change password</button></form>}
-  <div className="surface button-row spaced"><button className="btn btn-outline" onClick={()=>void logout().catch(error=>notify(error.message))}>Log out</button><button className="btn btn-danger" disabled={p?.has_password===false} onClick={()=>setRemove(true)}>Delete account</button></div>
-  {remove&&<Modal title="Delete your account?" onClose={()=>setRemove(false)}><form className="form-stack" onSubmit={async e=>{e.preventDefault();if(await act('/profile',values(e.currentTarget),'Account deleted','DELETE')){await refreshSession();navigate('/')}}}><p>Your profile, preferences and access to match chat will be removed. Upcoming matches you host will be cancelled.</p><label>Confirm your password<input type="password" name="password" required autoComplete="current-password"/></label><button className="btn btn-danger">Permanently delete account</button></form></Modal>}
- </div>
-}
-
 export function Notifications() {
  const {personal}=useStore()
  const {act}=useAction()
  const [confirm,setConfirm]=useState(false)
- return <div className="wrap page narrow"><Header title="Notifications" action={<Link className="btn btn-outline" to="/settings">Preferences</Link>}/><div className="results-bar"><strong>{personal?.unread??0} unread</strong><button className="text-link" onClick={()=>void act('/notifications/read',{},'Notifications marked read')}>Mark all as read</button>{personal?.notifications.length?<button className="text-link" onClick={()=>setConfirm(true)}>Clear notifications</button>:null}</div>{personal?.notifications.length?<div className="stack">{personal.notifications.map(n=><article className={'surface notification '+(!n.read_at?'unread':'')} key={n.id}><div><Link to={n.href} onClick={()=>{if(!n.read_at)void act('/notifications/read',{id:n.id},'')}}><h3>{n.title}</h3></Link><p>{n.body}</p><small>{dateText(n.created_at)}</small></div>{!n.read_at&&<button className="btn btn-soft btn-small" onClick={()=>void act('/notifications/read',{id:n.id},'')}>Mark read</button>}</article>)}</div>:<Empty title="You’re all caught up"/>}{confirm&&<Modal title="Clear all notifications?" onClose={()=>setConfirm(false)}><p>This removes all notifications from your inbox.</p><button className="btn btn-danger spaced" onClick={async()=>{if(await act('/notifications',undefined,'Notifications cleared','DELETE'))setConfirm(false)}}>Clear notifications</button></Modal>}</div>
+ return <div className="wrap page narrow"><Header title="Notifications" action={<Link className="btn btn-outline" to="/settings/notifications">Preferences</Link>}/><div className="results-bar"><strong>{personal?.unread??0} unread</strong><button className="text-link" onClick={()=>void act('/notifications/read',{},'Notifications marked read')}>Mark all as read</button>{personal?.notifications.length?<button className="text-link" onClick={()=>setConfirm(true)}>Clear notifications</button>:null}</div>{personal?.notifications.length?<div className="stack">{personal.notifications.map(n=><article className={'surface notification '+(!n.read_at?'unread':'')} key={n.id}><div><Link to={n.href} onClick={()=>{if(!n.read_at)void act('/notifications/read',{id:n.id},'')}}><h3>{n.title}</h3></Link><p>{n.body}</p><small>{dateText(n.created_at)}</small></div>{!n.read_at&&<button className="btn btn-soft btn-small" onClick={()=>void act('/notifications/read',{id:n.id},'')}>Mark read</button>}</article>)}</div>:<Empty title="You’re all caught up"/>}{confirm&&<Modal title="Clear all notifications?" onClose={()=>setConfirm(false)}><p>This removes all notifications from your inbox.</p><button className="btn btn-danger spaced" onClick={async()=>{if(await act('/notifications',undefined,'Notifications cleared','DELETE'))setConfirm(false)}}>Clear notifications</button></Modal>}</div>
 }
 type Report={id:string;category:string;description:string;target?:string;status:string;note:string;created_at:string}
 export function Reports() {
@@ -233,7 +216,7 @@ export function Reports() {
   }catch(error){setFormError((error as Error).message)}finally{setBusy(false)}
  }
  return <div className="wrap page narrow"><Header title="My Reports" description="Send a private report to the moderation team and track its status."/>
-  <form className="surface form-stack" onSubmit={submit}><h2>Submit a report</h2><label>Category<select name="category" required>{reportCategories.map(item=><option key={item}>{item}</option>)}</select></label><label>Description<textarea name="description" required minLength={10} maxLength={2000} rows={4}/></label><label>Supporting screenshot (optional)<input type="file" name="evidence" accept="image/png,image/jpeg,image/webp"/></label><ErrorBox message={formError}/><button disabled={busy} className="btn btn-primary">Submit report</button></form>
+  <form className="surface form-stack" onSubmit={submit}><h2>Submit a report</h2><label>Category<select name="category" defaultValue={params.get('category')??reportCategories[0]} required>{reportCategories.map(item=><option key={item}>{item}</option>)}</select></label><label>Description<textarea name="description" required minLength={10} maxLength={2000} rows={4}/></label><label>Supporting screenshot (optional)<input type="file" name="evidence" accept="image/png,image/jpeg,image/webp"/></label><ErrorBox message={formError}/><button disabled={busy} className="btn btn-primary">Submit report</button></form>
   <section className="feed-section"><SectionHead title="Report history"/><ErrorBox message={error} retry={reload}/>{data?.length?<div className="stack">{data.map(item=><article className="surface" key={item.id}><div className="section-head"><h3>{item.category}</h3><span className="badge neutral">{item.status}</span></div><p>{item.description}</p>{item.note&&<p>{item.note}</p>}<small>{dateText(item.created_at)}</small></article>)}</div>:<Empty title="No reports submitted"/>}</section>
  </div>
 }

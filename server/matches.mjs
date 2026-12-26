@@ -5,6 +5,7 @@ import { first, rows } from './db.mjs'
 import { getSession } from './auth.mjs'
 import { alertPlayers, fail, key, level, notify, requireUser, text, uuid } from './http.mjs'
 import { matchSelect, publicMatch } from './player.mjs'
+import { avatarVisible, identityVisible, mergePreferences } from './settings-policy.mjs'
 
 export const inputMatch = z.object({
   title:text(100,4),sport_id:key,venue_id:key,description:text(1600,10),
@@ -17,9 +18,10 @@ export const inputMatch = z.object({
 function checkMessage(body) {
   if (/[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:\+?\d[\s().-]*){8,}/i.test(body)) fail(400,'Keep contact details private. Share match logistics here.')
 }
-export const participants = `SELECT p.id, CASE WHEN p.public_profile OR p.id=$2 THEN p.name ELSE 'Player' END name,
-  CASE WHEN p.public_profile OR p.id=$2 THEN p.avatar END avatar,a.attended
-  FROM match_participants t JOIN profiles p ON p.id=t.user_id LEFT JOIN match_attendance a
+const memberIdentity=identityVisible('p','privacy',true)
+export const participants = `SELECT p.id,(${memberIdentity}) AS profile_visible, CASE WHEN (${memberIdentity}) OR p.id=$2 THEN p.name ELSE 'Player' END name,
+  CASE WHEN ((${memberIdentity}) AND ${avatarVisible('privacy')}) OR p.id=$2 THEN p.avatar END avatar,a.attended
+  FROM match_participants t JOIN profiles p ON p.id=t.user_id LEFT JOIN user_settings privacy ON privacy.user_id=p.id LEFT JOIN match_attendance a
   ON a.match_id=t.match_id AND a.user_id=p.id WHERE t.match_id=$1 AND t.status='confirmed' ORDER BY t.created_at`
 export const waiting = `SELECT p.id, CASE WHEN p.public_profile THEN p.name ELSE 'Player' END name
   FROM match_waitlists t JOIN profiles p ON p.id=t.user_id WHERE t.match_id=$1 ORDER BY t.created_at`
@@ -74,7 +76,7 @@ async function timingConflicts(db,match,userId) {
     ORDER BY m.starts_at LIMIT 5`,[match.id,userId,match.ends_at,match.starts_at])
 }
 
-export function matchRoutes(db) {
+export function matchRoutes(db,{emailService}={}) {
   const router=Router()
   const user=requireUser(db)
   router.get('/mine',user,async (req,res)=>{
@@ -91,10 +93,46 @@ export function matchRoutes(db) {
     const owner=Boolean(viewer&&item.host_id===viewer.id)
     const member=viewer&&await first(db,'SELECT 1 FROM match_participants WHERE match_id=$1 AND user_id=$2 AND status=\'confirmed\'',[id,viewer.id])
     const roster = owner||member ? await rows(db,participants,[id,viewer.id]) :
-      (await rows(db,`SELECT p.name,p.avatar FROM match_participants t JOIN profiles p ON p.id=t.user_id
-        WHERE t.match_id=$1 AND t.status='confirmed' AND p.public_profile AND NOT p.suspended ORDER BY t.created_at LIMIT 12`,[id]))
+      (await rows(db,`SELECT p.name,CASE WHEN ${avatarVisible('privacy')} THEN p.avatar END avatar
+        FROM match_participants t JOIN profiles p ON p.id=t.user_id LEFT JOIN user_settings privacy ON privacy.user_id=p.id
+        WHERE t.match_id=$1 AND t.status='confirmed' AND ${identityVisible('p','privacy')} ORDER BY t.created_at LIMIT 12`,[id]))
+    if (owner||member) {
+      const visibleHost=await first(db,`SELECT p.name FROM profiles p LEFT JOIN user_settings privacy ON privacy.user_id=p.id
+        WHERE p.id=$1 AND ((${memberIdentity}) OR p.id=$2)`,[item.host_id,viewer.id])
+      if (visibleHost) item.host_name=visibleHost.name
+    }
+    if (!owner&&item.host_name==='SlotIn host')item.host_id=null
     const privateData=owner?await first(db,`SELECT rejection,existing,venue_cost,EXISTS(SELECT 1 FROM match_participants WHERE match_id=$1 AND user_id=$2 AND status='confirmed') AS host_playing FROM matches WHERE id=$1`,[id,viewer.id]):{}
     res.json({...item,...privateData,participants:roster})
+  })
+  router.get('/matches/:id/players/:player',user,async (req,res)=>{
+    const id=key.parse(req.params.id)
+    const player=uuid.parse(req.params.player)
+    const viewer=req.user.id
+    const match=await first(db,`SELECT host_id FROM matches m WHERE id=$1 AND m.status IN ('approved','completed')
+      AND (m.host_id=$2 OR EXISTS(SELECT 1 FROM match_participants WHERE match_id=m.id AND user_id=$2 AND status='confirmed'))
+      AND (m.host_id=$3 OR EXISTS(SELECT 1 FROM match_participants WHERE match_id=m.id AND user_id=$3 AND status='confirmed'))
+      AND NOT EXISTS (SELECT 1 FROM blocked_users WHERE (user_id=$2 AND blocked_id=$3) OR (user_id=$3 AND blocked_id=$2))`,[id,viewer,player])
+    if (!match) fail(404,'This player profile is unavailable.')
+    const record=await first(db,`SELECT p.name,c.name AS city,CASE WHEN ${avatarVisible('privacy')} THEN p.avatar END avatar,privacy.preferences
+      FROM profiles p LEFT JOIN user_settings privacy ON privacy.user_id=p.id LEFT JOIN cities c ON c.id=p.city_id
+      WHERE p.id=$1 AND ${memberIdentity}`,[player])
+    if (!record) fail(404,'This player profile is unavailable.')
+    const share=mergePreferences(record.preferences).privacy
+    const [sports,history,hosted,statistics,online]=await Promise.all([
+      share.sports?rows(db,`SELECT s.name,CASE WHEN $2 THEN u.level END level FROM user_sports u
+        JOIN sports_categories s ON s.id=u.sport_id WHERE u.user_id=$1 AND s.active ORDER BY s.name`,[player,share.skill]):undefined,
+      share.history?rows(db,`SELECT s.name,count(*)::int AS total FROM match_participants t JOIN matches m ON m.id=t.match_id
+        JOIN sports_categories s ON s.id=m.sport_id WHERE t.user_id=$1 AND t.status='confirmed'
+        AND (m.status='completed' OR m.status='approved' AND m.ends_at<=now()) GROUP BY s.name ORDER BY s.name`,[player]):undefined,
+      share.hosted?rows(db,`SELECT s.name,count(*)::int AS total FROM matches m JOIN sports_categories s ON s.id=m.sport_id
+        WHERE m.host_id=$1 AND (m.status='completed' OR m.status='approved' AND m.ends_at<=now()) GROUP BY s.name ORDER BY s.name`,[player]):undefined,
+      share.statistics?first(db,`SELECT count(*)::int AS appearances,count(*) FILTER(WHERE a.attended)::int AS attended
+        FROM match_attendance a WHERE a.user_id=$1`,[player]):undefined,
+      share.online?first(db,`SELECT EXISTS(SELECT 1 FROM sessions WHERE user_id=$1 AND NOT admin
+        AND revoked_at IS NULL AND expires_at>now() AND last_active_at>=now()-interval '5 minutes') AS active`,[player]):undefined
+    ])
+    res.json({name:record.name,avatar:record.avatar,city:share.city?record.city:undefined,sports,history,hosted,statistics,online:online?.active})
   })
   router.post('/matches',user,save(false))
   router.put('/matches/:id',user,save(true))
@@ -118,6 +156,7 @@ export function matchRoutes(db) {
           if (current.status==='approved') await alertPlayers(tx,id,pending?'Match changes under review':'Match details updated',input.title)
         } else {
           await tx.query(`INSERT INTO matches(id,host_id,${columns.join(',')}) VALUES(${Array.from({length:columns.length+2},(_,i)=>'$'+(i+1)).join(',')})`,[id,req.user.id,...Object.values(input)])
+          await emailService?.match(tx,req.user.id,'match_hosted',{id,...input})
         }
         if (host_playing!==undefined) await setParticipation(tx,id,req.user.id,host_playing)
         await notify(tx,req.user.id,edit?'Match changes saved':'Match submitted',edit?'Check your approval status in My Matches.':'Your match is pending admin approval.','/matches/'+id)
@@ -173,6 +212,7 @@ export function matchRoutes(db) {
       await setParticipation(tx,id,userId,true)
       await tx.query('DELETE FROM match_waitlists WHERE match_id=$1 AND user_id=$2',[id,userId])
       await notify(tx,userId,'You joined a match',match.title,'/matches/'+id)
+      await emailService?.match(tx,userId,'match_joined',match,randomUUID())
       await notify(tx,match.host_id,'A player joined your match',match.title,'/matches/'+id+'/manage')
     })
     res.json({ok:true})
@@ -196,6 +236,7 @@ export function matchRoutes(db) {
         if (['cancelled','completed'].includes(match.status)) fail(409,'This match is already closed.')
         await tx.query("UPDATE matches SET status='cancelled',updated_at=now() WHERE id=$1",[id])
         await alertPlayers(tx,id,'Match cancelled',match.title)
+        await emailService?.cancel(tx,match)
       }
       if (input.action==='complete') {
         if (match.status!=='approved'||+new Date(match.starts_at)>Date.now()) fail(409,'Complete an approved match after it starts.')
@@ -226,9 +267,9 @@ export function matchRoutes(db) {
     const id=key.parse(req.params.id)
     if (!await canChat(db,id,req.user.id)) fail(403,'Chat is available to the host and confirmed players.')
     const messages=await rows(db,`SELECT msg.id,msg.user_id,msg.body,msg.announcement,msg.created_at,
-      CASE WHEN p.public_profile OR p.id=$2 THEN p.name ELSE 'Player' END AS name,
-      CASE WHEN p.public_profile OR p.id=$2 THEN p.avatar END AS avatar
-      FROM match_messages msg LEFT JOIN profiles p ON p.id=msg.user_id
+      CASE WHEN (${memberIdentity}) OR p.id=$2 THEN p.name ELSE 'Player' END AS name,
+      CASE WHEN ((${memberIdentity}) AND ${avatarVisible('privacy')}) OR p.id=$2 THEN p.avatar END AS avatar
+      FROM match_messages msg LEFT JOIN profiles p ON p.id=msg.user_id LEFT JOIN user_settings privacy ON privacy.user_id=p.id
       WHERE msg.match_id=$1 AND NOT EXISTS(SELECT 1 FROM blocked_users WHERE (user_id=$2 AND blocked_id=msg.user_id)
       OR (blocked_id=$2 AND user_id=msg.user_id)) ORDER BY msg.created_at DESC LIMIT 100`,[id,req.user.id])
     const muted=Boolean(await first(db,'SELECT 1 FROM muted_matches WHERE user_id=$1 AND match_id=$2',[req.user.id,id]))
@@ -266,6 +307,13 @@ export function matchRoutes(db) {
       if (!chat) fail(403,'Chat is available to the host and confirmed players.')
       if (await first(tx,"SELECT 1 FROM match_messages WHERE match_id=$1 AND user_id=$2 AND created_at>now()-interval '2 seconds'",[id,req.user.id])) fail(429,'Wait a moment before sending another message.')
       await tx.query('INSERT INTO match_messages(match_id,user_id,body) VALUES($1,$2,$3)',[id,req.user.id,body])
+      const recipients=await rows(tx,`SELECT id FROM profiles p WHERE p.id<>$2 AND (p.id=$3 OR EXISTS
+        (SELECT 1 FROM match_participants WHERE match_id=$1 AND user_id=p.id AND status='confirmed'))
+        AND NOT EXISTS(SELECT 1 FROM muted_matches WHERE match_id=$1 AND user_id=p.id)
+        AND NOT EXISTS(SELECT 1 FROM blocked_users WHERE (user_id=p.id AND blocked_id=$2) OR (user_id=$2 AND blocked_id=p.id))`,
+      [id,req.user.id,chat.host_id])
+      for (const recipient of recipients) await notify(tx,recipient.id,'Match update','New messages in your match group.',
+        '/matches/'+id+'/chat',`chat:${id}:${Math.floor(Date.now()/300000)}`)
     })
     res.status(201).json({ok:true})
   })

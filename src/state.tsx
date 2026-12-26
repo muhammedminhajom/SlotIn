@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
-import type { Catalog, Personal, User } from './model'
+import { setDisplayPreferences, type Catalog, type Personal, type User } from './model'
 
 export class ApiError extends Error {
  constructor(message:string,readonly status:number,readonly code?:string) {super(message)}
@@ -46,10 +46,10 @@ export function useData<T>(path:string|null) {
  return {data:state.path===path?state.data:undefined,error:state.path===path?state.error:undefined,reload}
 }
 
-type Session = {user:User|null;demo:boolean;restricted:boolean;google:boolean}
-const emptySession:Session={user:null,demo:false,restricted:false,google:false}
+type Session = {user:User|null;restricted:boolean;google:boolean}
+const emptySession:Session={user:null,restricted:false,google:false}
 type Store = {
- user:User|null; admin:User|null; loaded:boolean; demo:boolean; restricted:boolean; expired:boolean; google:boolean; authError?:string;
+ user:User|null; admin:User|null; loaded:boolean;  restricted:boolean; expired:boolean; google:boolean; authError?:string;
  catalog?:Catalog; catalogError?:string; personal?:Personal;
  refresh:()=>Promise<void>; refreshSession:(admin?:boolean)=>Promise<Session>;
  notify:(message:string)=>void; toast:string; clearToast:()=>void
@@ -74,6 +74,7 @@ export function StateProvider({children}:{children:ReactNode}) {
     if (!result.user&&playerSession.current&&!result.restricted)setExpired(true)
     if (result.user)setExpired(false)
     playerSession.current=Boolean(result.user)
+    setDisplayPreferences(result.user?result.user.settings?.general??{}:undefined)
     setSession(result)
    }
    setAuthError(undefined)
@@ -136,7 +137,7 @@ export function StateProvider({children}:{children:ReactNode}) {
   return ()=>clearTimeout(id)
  },[toast])
  return <StoreContext.Provider value={{
-  user:session?.user??null,admin,loaded:session!==null,demo:session?.demo??false,restricted:session?.restricted??false,
+  user:session?.user??null,admin,loaded:session!==null,restricted:session?.restricted??false,
   google:session?.google??false,expired,authError,catalog,catalogError,personal:personal?.owner===userId?personal?.data:undefined,
   refresh,refreshSession,notify,toast,clearToast:()=>notify('')
  }}>{children}</StoreContext.Provider>

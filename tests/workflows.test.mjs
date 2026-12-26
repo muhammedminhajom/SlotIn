@@ -2,14 +2,21 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { once } from 'node:events'
-import { openDatabase, first } from '../server/db.mjs'
+import { openDatabase, first, rows } from '../server/db.mjs'
 import { createApp, sendReminders } from '../server/app.mjs'
-import { seedDemo } from '../server/seed.mjs'
+import { createEmailService } from '../server/email.mjs'
+import { seedFixtures, fixtureAdmin, fixturePassword, testMailbox } from './fixtures.mjs'
 
 test('player and admin workflows share a persistent relational model',async t=>{
  const db=await openDatabase({dataDir:'memory://'})
- await seedDemo(db)
- const server=createApp(db,{demo:true,secure:false}).listen(0,'127.0.0.1')
+ await seedFixtures(db)
+ const mailbox=testMailbox()
+ const emails=[]
+ const emailService=createEmailService(db,{
+  origin:'https://slotin.example.test',from:{name:'SlotIn',address:'mail@example.test'},
+  transport:{sendMail:async message=>{emails.push(message);return {accepted:[message.to.address]}}}
+ })
+ const server=createApp(db,{secure:false,emailService,mailer:mailbox.mailer,origin:'https://slotin.example.test'}).listen(0,'127.0.0.1')
  await once(server,'listening')
  const origin='http://127.0.0.1:'+server.address().port
  t.after(async()=>{await new Promise(resolve=>server.close(resolve));await db.close()})
@@ -28,6 +35,8 @@ test('player and admin workflows share a persistent relational model',async t=>{
  const password='TestPlayer!2026'
  async function register(client,address,name) {
   await client('/auth/register','POST',{name,email:address,password,city_id:'tvm',terms:true},201)
+  await client('/auth/redeem','POST',{purpose:'verify',token:mailbox.link(address,'/verify-email').searchParams.get('token')})
+  await client('/auth/login','POST',{email:address,password})
   const {user}=await client('/auth/session')
   return user
  }
@@ -46,6 +55,13 @@ test('player and admin workflows share a persistent relational model',async t=>{
   hostId=(await register(host,'host@example.test','Integration Host')).id
   playerOneId=(await register(player1,'player1@example.test','Integration Player')).id
   playerTwoId=(await register(player2,'player2@example.test','Second Player')).id
+  await guest('/auth/theme','PUT',{accountId:hostId,admin:false,preference:'dark'},401)
+  await host('/auth/theme','PUT',{accountId:playerOneId,admin:false,preference:'dark'},403)
+  await host('/auth/theme','PUT',{accountId:hostId,admin:false,preference:'invalid'},400)
+  await host('/auth/theme','PUT',{accountId:hostId,admin:true,preference:'dark'},401)
+  await host('/auth/theme','PUT',{accountId:hostId,admin:false,preference:'dark'})
+  assert.equal((await host('/auth/session')).user.theme_preference,'dark')
+  assert.equal((await player1('/auth/session')).user.theme_preference,null)
   await guest('/auth/register','POST',{name:'Duplicate',email:'host@example.test',password,city_id:'tvm',terms:true},409)
   await host('/profile','PUT',{name:'Integration Host',city_id:'tvm',locality:'Karyavattom',avatar:null,bio:'A local player.',newcomer:true,
    public_profile:false,availability:['Evening'],sports:[{sport_id:'football',level:'Beginner'}],onboarded:true})
@@ -57,7 +73,10 @@ test('player and admin workflows share a persistent relational model',async t=>{
   await host('/auth/login','POST',{email:'host@example.test',password,admin:true},401)
  })
  await t.test('pending, rejection, resubmission, approval and private review data',async()=>{
-  await admin('/auth/demo','POST',{admin:true})
+  await admin('/auth/login','POST',{email:fixtureAdmin,password:fixturePassword,admin:true})
+  const staffId=(await admin('/auth/session?admin=1')).user.id
+  await admin('/auth/theme','PUT',{accountId:staffId,admin:true,preference:'system'})
+  assert.equal((await admin('/auth/session?admin=1')).user.theme_preference,'system')
   for (const area of await admin('/admin/access')) await admin('/admin/'+area)
   assert.ok((await admin('/admin/users')).some(user=>user.id===hostId))
   const login=await guest('/auth/session')
@@ -108,8 +127,8 @@ test('player and admin workflows share a persistent relational model',async t=>{
   await waiting('/favourites/match/'+hosted,'POST',{saved:true})
   await waiting('/favourites/venue/greenfield','POST',{saved:true})
   assert.ok((await waiting('/me')).saved.some(item=>item.id===hosted))
-  await sendReminders(db)
-  await sendReminders(db)
+  await sendReminders(db,emailService)
+  await sendReminders(db,emailService)
   assert.equal((await waiting('/me')).notifications.filter(item=>item.title==='Your match is coming up').length,1)
  })
  await t.test('venue edits sync, pool assignment reaches members and reports reach staff',async()=>{
@@ -117,6 +136,14 @@ test('player and admin workflows share a persistent relational model',async t=>{
   const venue=venues.find(item=>item.id==='greenfield')
   await admin('/admin/venues','POST',{...venue,rate:1500})
   assert.equal((await guest('/catalog')).venues.find(item=>item.id==='greenfield').rate,1500)
+  await admin('/admin/venues','POST',{...venue,rate:1500,latitude:8.55,longitude:76.88,google_place_id:'fixture-place',google_location_selected:true})
+  assert.equal(Number((await guest('/matches/'+hosted)).latitude),8.55)
+  assert.equal((await guest('/matches/'+hosted)).google_place_id,'fixture-place')
+  await db.query("UPDATE venues SET google_coordinates_expires_at=now()-interval '1 hour' WHERE id='greenfield'")
+  const expired=(await guest('/catalog')).venues.find(item=>item.id==='greenfield')
+  assert.equal(expired.latitude,null)
+  assert.equal(expired.google_place_id,'fixture-place')
+  assert.equal((await guest('/matches/'+hosted)).longitude,null)
   await waiting('/pools/pool-2/member','POST',{join:true})
   assert.ok((await admin('/admin/newcomer-pools')).find(item=>item.id==='pool-2').members.some(member=>member.id!==winnerId))
   await admin('/admin/newcomer-pools','POST',{action:'assign',id:'pool-2',match_id:hosted})
@@ -183,12 +210,48 @@ test('player and admin workflows share a persistent relational model',async t=>{
   assert.equal((await winner('/auth/session')).user,null)
   await winner('/profile','GET',undefined,403)
   await admin('/admin/users','POST',{id:winnerId,suspended:false})
-  const {demoLink}=await guest('/auth/forgot','POST',{email:'host@example.test'})
-  const token=new URL(demoLink,origin).searchParams.get('token')
+  await guest('/auth/forgot','POST',{email:'host@example.test'})
+  const token=mailbox.link('host@example.test','/reset-password').searchParams.get('token')
   await guest('/auth/redeem','POST',{token,purpose:'reset',password:'NewPlayerPass!2026'})
   await guest('/auth/redeem','POST',{token,purpose:'reset',password:'NewPlayerPass!2026'},400)
   await guest('/auth/login','POST',{email:'host@example.test',password},401)
   await guest('/auth/login','POST',{email:'host@example.test',password:'NewPlayerPass!2026'})
   assert.equal((await first(db,'SELECT count(*)::int FROM match_participants WHERE match_id=$1 AND status=\'confirmed\'',[hosted])).count,1)
+ })
+ await t.test('match and pool emails follow committed events and test mail stays inside the super admin account',async()=>{
+  const moderator=client()
+  await db.query("UPDATE user_roles SET role='moderator' WHERE user_id=$1",[winnerId])
+  await moderator('/auth/login','POST',{admin:true,email:winnerId===playerOneId?'player1@example.test':'player2@example.test',password})
+  const testPath='/admin/settings/test-email'
+  await guest(testPath,'POST',{},401)
+  await moderator(testPath,'POST',{},403)
+  await admin(testPath,'POST',{email:'external@example.test'},400)
+  await admin(testPath,'POST',{},202)
+  await admin(testPath,'POST',{},429)
+  assert.equal((await admin(testPath)).latest.status,'pending')
+
+  await Promise.all([emailService.drain(),emailService.drain()])
+  assert.equal((await admin(testPath)).latest.status,'sent')
+  await admin('/admin/matches','POST',{id:hosted,status:'cancelled',reason:'Private staff note'})
+  await admin('/admin/matches','POST',{id:hosted,status:'cancelled'},409)
+  await sendReminders(db,emailService)
+  await emailService.drain()
+
+  const delivered=await rows(db,`SELECT kind,count(*)::int AS count FROM email_outbox WHERE status='sent'
+   AND (user_id=ANY($1::uuid[]) OR kind='admin_test') AND (kind<>'reminder' OR event_key LIKE $2)
+   GROUP BY kind`,[[hostId,playerOneId,playerTwoId],hosted+':%'])
+  const counts=Object.fromEntries(delivered.map(item=>[item.kind,item.count]))
+  assert.equal(counts.match_hosted,2)
+  assert.equal(counts.match_rejected,1)
+  assert.equal(counts.match_approved,2)
+  assert.equal(counts.match_joined,3)
+  assert.equal(counts.pool_joined,1)
+  assert.equal(counts.reminder,2)
+  assert.equal(counts.match_cancelled,2)
+  assert.equal(counts.admin_test,1)
+  assert.equal(new Set(emails.map(message=>message.messageId)).size,emails.length)
+  assert.equal(emails.find(message=>message.subject==='SlotIn email test').to.address,fixtureAdmin)
+  assert.ok(emails.every(message=>message.headers['mld-track-opens']==='false'))
+  assert.ok(!emails.some(message=>message.text.includes('Private staff note')))
  })
 })

@@ -1,13 +1,14 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Activity, ArrowRight, ArrowUpRight, Bookmark, CalendarDays, Check, ChevronRight, Dribbble, Footprints, Heart, Icon, MapPin, Search, Sparkles, Timer, Users, Volleyball, X, type IconNode } from 'lucide-react'
 import { belongs, dateText, money, slots, status, timeKey, timeRange, type Match, type Sport, type Venue } from './model'
 import { api, useStore } from './state'
+import { mapsUrl, type Coordinates } from './maps-sdk'
 
-export function Brand({admin=false}:{admin?:boolean}) {
- return <Link className="brand" to={admin?'/admin/dashboard':'/'} aria-label={admin?'SlotIn admin':'SlotIn home'}>
-  <span className="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><circle cx="8" cy="8" r="4" fill="currentColor"/><circle cx="16.5" cy="9.5" r="2.5" fill="#9df4d9"/><rect x="5" y="13" width="14" height="7" rx="3.5" fill="currentColor"/></svg></span>
-  <span>Slot<span className="brand-in">In</span>{admin&&<small>Admin Dashboard</small>}</span>
+export function Brand({admin=false,full=false}:{admin?:boolean;full?:boolean}) {
+ return <Link className={'brand'+(full?' brand-full':'')} to={admin?'/admin/dashboard':'/'} aria-label={admin?'SlotIn admin':'SlotIn home'}>
+  {full?<img src="/media/slotin-logo-1024.png" width="100" height="100" alt=""/>:<><img className="brand-mark" src="/slotin-icon.svg" width="37" height="37" alt=""/>
+  <span>Slot<span className="brand-in">In</span>{admin&&<small>Admin Dashboard</small>}</span></>}
  </Link>
 }
 export function Avatar({name,src,size=''}:{name:string;src?:string|null;size?:string}) {
@@ -22,17 +23,18 @@ export function SectionHead({title,description,link,label}:{title:string;descrip
 export function Empty({title='Nothing here yet',body,action}:{title?:string;body?:string;action?:ReactNode}) {
  return <div className="empty"><Search size={30}/><h3>{title}</h3>{body&&<p>{body}</p>}{action}</div>
 }
-export function Skeleton() {
- return <div className="card-grid" role="status" aria-label="Loading">{[1,2,3].map(id=><div key={id} className="skeleton"/>)}</div>
+export function Skeleton({branded=false}:{branded?:boolean}={}) {
+ return <div role="status" aria-label="Loading">{branded&&<img className="brand-mark" src="/slotin-icon.svg" width="37" height="37" alt=""/>}<div className="card-grid">{[1,2,3].map(id=><div key={id} className="skeleton"/>)}</div></div>
 }
 export function ErrorBox({message,retry}:{message?:string;retry?:()=>void}) {
  return message?<div className="error" role="alert">{message} {retry&&<button type="button" className="text-link" onClick={retry}>Try again</button>}</div>:null
 }
 export function Modal({title,children,onClose}:{title:string;children:ReactNode;onClose:()=>void}) {
  const ref=useRef<HTMLDialogElement>(null)
+ const heading=useId()
  useEffect(()=>{const el=ref.current;el?.showModal();return ()=>el?.close()},[])
- return <dialog ref={ref} onCancel={onClose} onClick={event=>{if(event.target===event.currentTarget)onClose()}}><div className="modal-inner">
-  <div className="modal-head"><h2>{title}</h2><button className="icon-button" aria-label="Close" onClick={onClose}><X size={20}/></button></div>{children}
+ return <dialog ref={ref} aria-labelledby={heading} onCancel={event=>{event.preventDefault();onClose()}} onClick={event=>{if(event.target===event.currentTarget)onClose()}}><div className="modal-inner">
+  <div className="modal-head"><h2 id={heading}>{title}</h2><button type="button" className="icon-button" aria-label="Close" onClick={onClose}><X size={20}/></button></div>{children}
  </div></dialog>
 }
 export function useAction() {
@@ -101,17 +103,18 @@ export function MatchCard({match}:{match:Match}) {
   </div>
  </article>
 }
-export function VenueCard({venue}:{venue:Venue}) {
+export function VenueCard({venue,distance}:{venue:Venue;distance?:number}) {
  const {catalog}=useStore()
  const time=timeKey(new Date().toISOString())
  const open=venue.opening<=time&&venue.closing>time
  return <article className="listing-card"><div className="listing-photo"><Link to={'/venues/'+venue.id} aria-label={venue.name}><img src={venue.images[0]||'/media/football.webp'} alt="" loading="lazy"/></Link><span className={'badge '+(open?'good':'neutral')}><i/>{open?'Open now':'Closed now'}</span><SaveButton id={venue.id} venue/></div>
   <div className="listing-body"><h3><Link to={'/venues/'+venue.id}>{venue.name}</Link></h3><div className="listing-meta"><span><MapPin size={16}/>{venue.locality}, {venue.city_name}</span><span><Timer size={16}/>{venue.opening}–{venue.closing}</span></div><div className="chips">{venue.sports.map(id=>catalog?.sports.find(s=>s.id===id)).filter(Boolean).map(s=><span key={s!.id} className="tag">{s!.name}</span>)}</div>
+   {distance!==undefined&&<p>{distance.toFixed(1)} km away</p>}
    <div className="listing-foot"><div><strong>{money(venue.rate)}</strong>{venue.rate>0&&<small> / hour</small>}</div><Link className="btn btn-soft btn-small" to={'/venues/'+venue.id}>View details <ChevronRight size={15}/></Link></div>
   </div></article>
 }
-export function Directions({address}:{address:string}) {
- return <a className="btn btn-outline" href={'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(address)} target="_blank" rel="noreferrer"><MapPin size={17}/> Get directions <ArrowUpRight size={14}/></a>
+export function Directions({address,location={}}:{address:string;location?:Coordinates}) {
+ return <a className="btn btn-outline" href={mapsUrl(location,address,true)} target="_blank" rel="noopener noreferrer"><MapPin size={17}/> Get directions <ArrowUpRight size={14}/></a>
 }
 export function Toast() {
  const {toast,clearToast}=useStore()

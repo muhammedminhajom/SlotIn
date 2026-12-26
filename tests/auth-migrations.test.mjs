@@ -20,7 +20,7 @@ test('email verification, remembered cookies and secure logout work in productio
  let app
  try {
   app=createApp(db,{
-   demo:false,secure:true,origin:appOrigin,
+   secure:true,origin:appOrigin,
    mailer:{sendMail:async item=>messages.push(item)}
   })
  } finally {

@@ -1,0 +1,90 @@
+:root[data-theme="dark"] {
+  color-scheme:dark;
+  --canvas:#100f24;
+  --surface:#211d42;
+  --surface-raised:#17152f;
+  --nav-surface:#191633;
+  --overlay-surface:#211d42;
+  --input:#282447;
+  --ink:#f8fafc;
+  --muted:#b8b5d0;
+  --line:#353052;
+  --input-line:#62597f;
+  --purple:#a78bfa;
+  --deep:#e3d8fc;
+  --purple-light:#a855f7;
+  --brand-lavender:#a78bfa;
+  --brand-accent:#fb923c;
+  --lavender:#322853;
+  --accent-text:#c5afff;
+  --accent-surface:#30264e;
+  --accent-line:#8b5cf6;
+  --hover-surface:#382b5c;
+  --green:#34d399;
+  --danger:#f87171;
+  --success-ink:#34d399;
+  --success-surface:#153630;
+  --warning-ink:#fbbf24;
+  --warning-surface:#392e29;
+  --danger-ink:#fca5a5;
+  --danger-surface:#402638;
+  --neutral-ink:#ded8f4;
+  --neutral-surface:#332d4f;
+  --action-start:color-mix(in srgb,#a855f7 70%,#1e1b4b);
+  --action-end:#7332d8;
+  --action-accent:#8b5cf6;
+  --progress-track:#393057;
+  --skeleton-base:#211d42;
+  --skeleton-highlight:#302953;
+  --toast-surface:#30264e;
+  --focus:#c2a6ff;
+  --shadow:0 9px 25px #0a081c42;
+  --popover-shadow:0 15px 40px #0a081c80;
+  scrollbar-color:#655688 #17152f;
+}
+
+[data-theme="dark"] .admin-sidebar { background:var(--nav-surface); }
+[data-theme="dark"] .mobile-menu a { background:var(--surface); }
+[data-theme="dark"] .notice-wrap em { background:#9f2244; }
+[data-theme="dark"] .error p,[data-theme="dark"] .success p { color:inherit; }
+[data-theme="dark"] .support-hero { background:linear-gradient(125deg,#211d42,#49278b); }
+[data-theme="dark"] .final-cta { background:radial-gradient(ellipse at 4% 120%,#7131c8,#482685 59%,#211d42 100%); }
+[data-theme="dark"] .brand-in { color:var(--brand-lavender); }
+[data-theme="dark"] input:autofill { box-shadow:0 0 0 100px var(--input) inset; -webkit-text-fill-color:var(--ink); }
+[data-theme="dark"] .color-0 { --sport-bg:#362651; --sport-fg:#c1a4ff; }
+[data-theme="dark"] .color-1 { --sport-bg:#1b3935; --sport-fg:#78e7c8; }
+[data-theme="dark"] .color-2 { --sport-bg:#3e2d34; --sport-fg:#fbab75; }
+[data-theme="dark"] .color-3 { --sport-bg:#402b3d; --sport-fg:#ffa88f; }
+[data-theme="dark"] .color-4 { --sport-bg:#282f53; --sport-fg:#a8b8ff; }
+[data-theme="dark"] .color-5 { --sport-bg:#2a3a32; --sport-fg:#b0df92; }
+[data-theme="dark"] .color-6 { --sport-bg:#3e284b; --sport-fg:#f6accf; }
+[data-theme="dark"] .color-7 { --sport-bg:#223650; --sport-fg:#95d4f8; }
+
+.theme-toggle { display:inline-flex; flex-wrap:wrap; align-items:center; justify-self:start; width:fit-content; max-width:100%;
+  padding:3px; gap:2px; border:1px solid var(--line); border-radius:12px; background:var(--surface-raised,#f8f4ff); }
+.theme-toggle button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:36px;
+  border:1px solid transparent; border-radius:8px; background:transparent; color:var(--muted); font-size:.76rem; font-weight:600;
+  padding:4px 10px; transition:background-color 200ms,color 200ms,border-color 200ms,transform 200ms; }
+.theme-toggle button[aria-pressed="true"] { color:var(--accent-text,var(--deep)); background:var(--accent-surface,#ede2ff); border-color:var(--accent-line,#d5bafa); }
+.theme-toggle button:hover { color:var(--ink); }
+.theme-toggle button:active { transform:scale(.94); }
+.theme-toggle button:focus-visible { outline-offset:0; }
+.theme-compact button { min-width:32px; min-height:32px; padding:3px; }
+.theme-mobile-menu { grid-column:1/-1; margin-top:4px; }
+.auth-brand-row { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+
+@media (min-width:901px) and (max-width:1130px) {
+  .nav-inner { gap:12px; }
+  .nav-actions { gap:8px; }
+  .nav-host { padding-inline:10px; }
+  .nav-desktop { gap:10px; }
+}
+@media (max-width:900px) { .theme-desktop { display:none; } }
+:where(.site-header,.bottom-nav,.footer,.mobile-menu,.admin-sidebar,.admin-table,.surface,.listing-card,.auth-shell,dialog,.dropdown,.search-field,input,select,textarea) {
+  transition:background-color 200ms,border-color 200ms,color 200ms;
+}
+.listing-card { transition:transform 200ms,box-shadow 200ms,background-color 200ms,border-color 200ms,color 200ms; }
+@media (prefers-reduced-motion:reduce) {
+  html:not([data-slotin-system-motion=ignore]) progress::-webkit-progress-value { transition:none; }
+  html:not([data-slotin-system-motion=ignore]) :is(.btn:hover:not(:disabled),.sport-tile:hover,.support-card:hover) { transform:none; }
+}

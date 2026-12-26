@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { ThemeToggle } from './theme'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { Activity, BarChart3, Bell, CalendarDays, Flag, LayoutDashboard, LogOut, MapPin, Megaphone, Plus, Search, Settings2, Shapes, ShieldCheck, Users, UsersRound } from 'lucide-react'
 import { AuthPage } from './account'
+import { AdminSupport, useSupportCount } from './admin-support'
+import { VenueLocationFields } from './venue-editor'
 import { AdminMatchDetail, ListingForm, UserDetails } from './admin-records'
 import { api, useData, useStore } from './state'
 import { dateText, dayKey, money, timeKey, timeText, type City, type Match, type Pool, type Sport, type Venue } from './model'
@@ -18,6 +21,7 @@ const pages=[
  ['analytics','Analytics',BarChart3,'Understand participation, popular sports and playing times.'],
  ['announcements','Announcements',Megaphone,'Publish updates to selected cities and audiences.'],
  ['settings','Settings',Settings2,'Manage supported cities, support contact and staff roles.'],
+ ['support','Support Inbox',Flag,'Review enquiries and reply to visitors.'],
 ] as const
 type Area=typeof pages[number][0]
 type UserRow={id:string;name:string;email:string;city_id:string|null;created_at:string;suspended:boolean;verified:boolean;role:string;hosted:number;sports:string[]}
@@ -37,18 +41,19 @@ export function AdminRoute({login=false}:{login?:boolean}) {
  const [ready,setReady]=useState(false)
  useEffect(()=>{let live=true;void refreshSession(true).catch(()=>undefined).finally(()=>{if(live)setReady(true)});return()=>{live=false}},[refreshSession])
  if(login)return admin?<Navigate to="/admin/dashboard" replace/>:<AuthPage admin kind="login"/>
- if(!ready&&!admin)return <div className="wrap page"><Skeleton/></div>
+ if(!ready&&!admin)return <div className="wrap page"><Skeleton branded/></div>
  return admin?<Admin/>:<Navigate to="/admin/login" replace/>
 }
 function Admin() {
  const {area='dashboard'}=useParams()
  const {admin,refreshSession,notify,refresh}=useStore()
  const {data:access,error:accessError}=useData<string[]>('/admin/access')
+ const unreadSupport=useSupportCount(Boolean(access?.includes('support')))
  const [range,setRange]=useState<{from:string;to:string}>({from:'',to:''})
  const [rangeError,setRangeError]=useState('')
  const filteredArea=area==='dashboard'||area==='analytics'
  const dates=new URLSearchParams(Object.entries(range).filter(([,value])=>value))
- const {data,error,reload}=useData<unknown>(access?.includes(area)?'/admin/'+area+(filteredArea&&dates.size?'?'+dates:''):null)
+ const {data,error,reload}=useData<unknown>(access?.includes(area)&&area!=='support'?'/admin/'+area+(filteredArea&&dates.size?'?'+dates:''):null)
  const saving=useRef(false)
  const [query,setQuery]=useState('')
  const [tab,setTab]=useState('all')
@@ -68,8 +73,8 @@ function Admin() {
   finally{saving.current=false}
  }
  const matchesQuery=(...values:(string|null|undefined)[])=>values.join(' ').toLowerCase().includes(query.trim().toLowerCase())
- return <div className="admin-layout"><aside className="admin-sidebar"><Brand admin/><nav aria-label="Admin navigation">{pages.filter(page=>access?.includes(page[0])).map(([id,label,Icon])=><NavLink key={id} to={'/admin/'+id}><Icon size={19}/>{label}</NavLink>)}</nav><div className="admin-side-footer"><strong>SlotIn Operations</strong><Link className="text-link" to="/">Player website <span aria-hidden="true">↗</span></Link><button className="text-link" onClick={()=>void logout()}><LogOut size={16}/> Log out</button></div></aside>
-  <main className="admin-content"><div className="admin-top"><Header title={page?.[1]??'Admin'} description={page?.[3]}/><div className="button-row">{!['dashboard','analytics'].includes(area)&&<label className="search-field"><Search size={18}/><input aria-label="Search admin records" type="search" placeholder="Search records…" value={query} onChange={e=>setQuery(e.target.value)}/></label>}<Link to="/admin/reports" className="icon-button ring-button" aria-label="Review reports"><Bell size={18}/></Link><Avatar name={admin?.name??'Admin'} src={admin?.avatar}/></div></div>
+ return <div className="admin-layout"><aside className="admin-sidebar"><Brand admin/><nav aria-label="Admin navigation">{pages.filter(page=>access?.includes(page[0])).map(([id,label,Icon])=><NavLink key={id} to={'/admin/'+id}><Icon size={19}/>{label}{id==='support'&&unreadSupport>0&&<span className="badge neutral" aria-label={unreadSupport+' unread enquiries'}>{unreadSupport}</span>}</NavLink>)}</nav><div className="admin-side-footer"><strong>SlotIn Operations</strong><Link className="text-link" to="/">Player website <span aria-hidden="true">↗</span></Link><button className="text-link" onClick={()=>void logout()}><LogOut size={16}/> Log out</button></div></aside>
+  <main className="admin-content"><div className="admin-top"><Header title={page?.[1]??'Admin'} description={page?.[3]}/><div className="button-row"><ThemeToggle compact label="Admin header theme"/>{!['dashboard','analytics'].includes(area)&&<label className="search-field"><Search size={18}/><input aria-label="Search admin records" type="search" placeholder="Search records…" value={query} onChange={e=>setQuery(e.target.value)}/></label>}<Link to="/admin/reports" className="icon-button ring-button" aria-label="Review reports"><Bell size={18}/></Link><Avatar name={admin?.name??'Admin'} src={admin?.avatar}/></div></div>
   {filteredArea&&access?.includes(area)&&<form className="surface venue-filter" onSubmit={event=>{
    event.preventDefault();const next=read(event.currentTarget)
    if(next.from&&next.to&&next.from>next.to){setRangeError('Choose a valid date range.');return}
@@ -84,7 +89,7 @@ function Admin() {
    }}>Clear range</button></div><ErrorBox message={rangeError}/>
   </form>}
   <ErrorBox message={error??accessError} retry={reload}/>
-  {access&&!access.includes(area)?<Empty title="Access denied" body="This section is unavailable for your role." action={<Link className="btn btn-soft" to="/admin/dashboard">Go to Dashboard</Link>}/>:data===undefined?!error&&!accessError&&<Skeleton/>:<>
+  {access&&!access.includes(area)?<Empty title="Access denied" body="This section is unavailable for your role." action={<Link className="btn btn-soft" to="/admin/dashboard">Go to Dashboard</Link>}/>:area==='support'&&access?.includes(area)?<AdminSupport query={query}/>:data===undefined?!error&&!accessError&&<Skeleton/>:<>
    {(area==='dashboard'||area==='analytics')&&<AdminMetrics data={data as Metrics}/>}
    {area==='users'&&<AdminUsers items={(data as UserRow[]).filter(u=>matchesQuery(u.name,u.email,u.role))} show={setModal} save={save}/>}
    {area==='matches'&&<><div className="tabs">{matchTabs.map(([key,label])=>
@@ -180,17 +185,14 @@ function AdminVenues({items,show,save}:{items:Venue[];show:Show;save:Save}) {
    return save({
     id:venue?.id??makeId(v.name),name:v.name,city_id:v.city_id,locality:v.locality,address:v.address,
     description:v.description,latitude:v.latitude?+v.latitude:null,longitude:v.longitude?+v.longitude:null,
+    google_place_id:v.google_place_id.trim()||null,google_location_selected:v.google_location_source==='selected',google_location_cached:v.google_location_source==='cached',
     rate:+v.rate,opening:v.opening,closing:v.closing,amenities:v.amenities,active:v.active==='on',
     sports:form.getAll('sports'),images:[...split(v.images),...(image?[image]:[])]
    })
   }}>
-   {textInput('Venue name','name',venue?.name)}
-   <label>City<select required name="city_id" defaultValue={venue?.city_id??''}><option value="">Select city</option>{catalog?.cities.map(city=><option key={city.id} value={city.id}>{city.name}</option>)}</select></label>
-   {textInput('Locality','locality',venue?.locality)}{textInput('Address','address',venue?.address)}
+   <VenueLocationFields venue={venue} cities={catalog?.cities??[]}/>
    <label>Description<textarea name="description" defaultValue={venue?.description} maxLength={1400}/></label>
    <div className="form-grid">{textInput('Hourly rate (?)','rate',String(venue?.rate??0),'number')}{textInput('Opening','opening',venue?.opening??'06:00','time')}{textInput('Closing','closing',venue?.closing??'22:00','time')}
-    <label>Latitude (optional)<input name="latitude" type="number" step="any" min={-90} max={90} defaultValue={venue?.latitude??''}/></label>
-    <label>Longitude (optional)<input name="longitude" type="number" step="any" min={-180} max={180} defaultValue={venue?.longitude??''}/></label>
    </div>
    {textInput('Amenities','amenities',venue?.amenities,'text',false)}{textInput('Image URLs, comma separated','images',venue?.images.join(', '),'text',false)}
    <fieldset><legend>Sports</legend>{catalog?.sports.map(item=><label className="check" key={item.id}><input type="checkbox" name="sports" value={item.id} defaultChecked={venue?.sports.includes(item.id)}/>{item.name}</label>)}</fieldset>
@@ -253,8 +255,36 @@ function AdminSettings({config,query,show,save}:{config:{items:City[];config:{ke
  function edit(city?:City){
   show({title:city?'Edit city':'Add city',body:<form className="form-stack" onSubmit={e=>{e.preventDefault();const v=read(e.currentTarget);void save({action:'city',id:city?.id??makeId(v.name),name:v.name,localities:split(v.localities),active:v.active==='on'})}}>{textInput('City name','name',city?.name)}{textInput('Localities, comma separated','localities',city?.localities.join(', '),'text',false)}{check('Active','active',city?.active??true)}<button className="btn btn-primary">Save city</button></form>})
  }
- return <div className="stack"><section className="surface stack"><h2>Role Permission Matrix</h2><Table headings={['Role','Access']} rows={[
+ return <div className="stack"><section className="surface stack"><h2>Appearance</h2><ThemeToggle label="Admin settings theme"/></section><AdminTestEmail/><section className="surface stack"><h2>Role Permission Matrix</h2><Table headings={['Role','Access']} rows={[
   ['super','Super Admin','All admin sections and role management'],['mod','Moderator','Dashboard, Users, Matches, Newcomer Pools, Reports and Analytics'],['support','Support','Dashboard, read-only Users and Reports'],['player','User','Player website and their own account data']
  ]}/></section><section className="surface stack"><div className="results-bar"><h2>Supported Cities</h2><button className="btn btn-primary" onClick={()=>edit()}><Plus size={18}/> Add City</button></div><Table headings={['City','Localities','Status','Actions']} rows={config.items.filter(c=>c.name.toLowerCase().includes(query.toLowerCase())).map(c=>[c.id,c.name,c.localities.join(', '),c.active?'Active':'Inactive',<button className="btn btn-soft btn-small" onClick={()=>edit(c)}>Edit</button>])}/></section><form className="surface form-stack" onSubmit={e=>{e.preventDefault();void save({action:'support',email:read(e.currentTarget).email})}}><h2>Support Contact</h2>{textInput('Support email','email',config.config.find(p=>p.key==='support_email')?.value,'email')}<button className="btn btn-primary">Save contact</button></form></div>
+}
+
+function AdminTestEmail() {
+ const statuses={pending:'Queued',sending:'Sending',sent:'Accepted by the SMTP relay',failed:'Delivery failed',uncertain:'Delivery could not be confirmed',skipped:'Skipped'}
+ const path='/admin/settings/test-email'
+ const {data,error,reload}=useData<{enabled:boolean;latest:{status:keyof typeof statuses;created_at:string}|null}>(path)
+ const [working,setWorking]=useState(false)
+ const [sendError,setSendError]=useState('')
+ const status=data?.latest?.status
+ const active=status==='pending'||status==='sending'
+ useEffect(()=>{
+  if(!active)return
+  const timer=window.setInterval(reload,3000)
+  return ()=>window.clearInterval(timer)
+ },[active,reload])
+ async function send(){
+  setWorking(true);setSendError('')
+  try{await api(path,'POST',{});reload()}
+  catch(error){setSendError((error as Error).message)}
+  finally{setWorking(false)}
+ }
+ return <section className="surface stack"><h2>Email delivery</h2>
+  {data?.enabled?<><p>Send a test email to the address on your administrator account.</p><div className="button-row">
+   <button className="btn btn-outline" disabled={working||active} onClick={()=>void send()}>Send test email</button>
+   {status&&<span role="status">{statuses[status]}</span>}
+  </div></>:data&&<p>Application email is unavailable on this server.</p>}
+  <ErrorBox message={sendError||error}/>
+ </section>
 }
 

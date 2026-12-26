@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import { z } from 'zod'
 import { first, rows } from './db.mjs'
@@ -8,20 +9,40 @@ import { storeListingImage } from './media.mjs'
 import { adminMetrics } from './metrics.mjs'
 
 const grants={
-  super_admin:['dashboard','users','matches','venues','categories','newcomer-pools','reports','analytics','announcements','settings'],
+  super_admin:['dashboard','users','matches','venues','categories','newcomer-pools','reports','analytics','announcements','settings','support'],
   moderator:['dashboard','users','matches','newcomer-pools','reports','analytics'],
-  support:['dashboard','users','reports']
+  support:['dashboard','users','reports','support']
 }
 const time=z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 const count=z.number().int().min(2).max(100)
 const listingImage=z.union([media,picture])
-export function adminRoutes(db) {
+export function adminRoutes(db,{emailService}={}) {
   const router=Router()
   router.use(requireUser(db,true))
   router.get('/access',(req,res)=>res.json(grants[req.user.role]))
   function access(req,area) {
     if (!grants[req.user.role]?.includes(area)) fail(403,'Your admin role cannot access this section.')
   }
+  router.get('/settings/test-email',async (req,res)=>{
+    access(req,'settings')
+    res.json({enabled:Boolean(emailService),latest:await emailService?.latestTest(db,req.user.id)??null})
+  })
+  router.post('/settings/test-email',async (req,res)=>{
+    access(req,'settings')
+    z.strictObject({}).parse(req.body??{})
+    if (!emailService) fail(409,'Application email is unavailable on this server.')
+    await db.transaction(async tx=>{
+      const admin=await first(tx,`SELECT p.id FROM profiles p JOIN user_roles r ON r.user_id=p.id
+        WHERE p.id=$1 AND p.verified AND NOT p.suspended AND r.role='super_admin' FOR UPDATE OF p`,[req.user.id])
+      if (!admin) fail(403,'Only verified super administrators can send a test email.')
+      const recent=await first(tx,`SELECT 1 FROM email_outbox WHERE user_id=$1 AND kind='admin_test'
+        AND (status IN ('pending','sending') OR created_at>now()-interval '1 minute') LIMIT 1`,[admin.id])
+      if (recent) fail(429,'Wait a minute for your previous test before sending another.')
+      const item=await emailService.queue(tx,admin.id,'admin_test',randomUUID())
+      await tx.query("INSERT INTO admin_activity_logs(actor,action,target,detail) VALUES($1,'settings',$2,'Queued a test email to the administrator account')",[admin.id,item.id])
+    })
+    res.status(202).json({status:'pending'})
+  })
   router.get('/:area',async (req,res)=>{
     const area=req.params.area
     access(req,area)
@@ -143,21 +164,35 @@ export function adminRoutes(db) {
         if (input.status==='rejected'&&!input.reason) fail(400,'Enter a private reason for the host.')
         await tx.query("UPDATE matches SET status=$2,rejection=$3,published_at=CASE WHEN $2='approved' THEN now() ELSE published_at END,updated_at=now() WHERE id=$1",[input.id,input.status,input.reason||null])
         await notify(tx,current.host_id,'Match '+input.status,input.reason||current.title,'/matches/'+input.id)
-        if (input.status==='cancelled') await alertPlayers(tx,input.id,'Match cancelled',current.title)
+        if (input.status==='cancelled') {
+          await alertPlayers(tx,input.id,'Match cancelled',current.title)
+          await emailService?.cancel(tx,current)
+        } else {
+          await emailService?.match(tx,current.host_id,'match_'+input.status,current,randomUUID(),input.reason)
+        }
         if (input.status==='approved'&&current.published_at) await alertPlayers(tx,input.id,'Match changes approved',current.title)
         target=input.id
       }
       if (area==='venues') {
         const input=z.object({id:key,name:text(100,2),city_id:key,locality:text(100,2),address:text(300,4),rate:z.number().int().min(0).max(100000),
           description:text(1400).default(''),latitude:z.number().min(-90).max(90).nullable().default(null),longitude:z.number().min(-180).max(180).nullable().default(null),
+          google_place_id:z.string().regex(/^[A-Za-z0-9_-]{1,512}$/).nullable().optional(),google_location_selected:z.boolean().default(false),google_location_cached:z.boolean().default(false),
           opening:time,closing:time,amenities:text(600),active:z.boolean(),sports:z.array(key).min(1).max(40),images:z.array(listingImage).max(8)}).parse(req.body)
         if ((input.latitude===null)!==(input.longitude===null)) fail(400,'Enter both latitude and longitude.')
         if (input.opening>=input.closing) fail(400,'Closing time must be after opening time.')
-        const old=await first(tx,'SELECT * FROM venues WHERE id=$1',[input.id])
-        await tx.query(`INSERT INTO venues(id,name,city_id,locality,address,rate,opening,closing,amenities,active,description,latitude,longitude) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+        const old=await first(tx,'SELECT * FROM venues WHERE id=$1 FOR UPDATE',[input.id])
+        const placeId=input.google_place_id===undefined?old?.google_place_id??null:input.google_place_id
+        if (input.google_location_selected && (!placeId||input.latitude===null)) fail(400,'Select a Google place with valid coordinates.')
+        const samePoint=old?.latitude!=null&&input.latitude===Number(old.latitude)&&input.longitude===Number(old.longitude)
+        const priorExpiry=old?.google_coordinates_expires_at&&input.latitude!==null&&(samePoint||input.google_location_cached)?old.google_coordinates_expires_at:null
+        if (input.google_location_cached&&(!priorExpiry||+new Date(priorExpiry)<=Date.now())) fail(409,'The Google coordinates expired. Select the venue again or enter independent coordinates.')
+        if (priorExpiry && !placeId) fail(400,'Enter independently supplied coordinates before removing the Google place ID.')
+        await tx.query(`INSERT INTO venues(id,name,city_id,locality,address,rate,opening,closing,amenities,active,description,latitude,longitude,google_place_id,google_coordinates_expires_at)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,CASE WHEN $15::boolean THEN now()+interval '29 days' ELSE $16::timestamptz END)
           ON CONFLICT(id) DO UPDATE SET name=excluded.name,city_id=excluded.city_id,locality=excluded.locality,address=excluded.address,
-          rate=excluded.rate,opening=excluded.opening,closing=excluded.closing,amenities=excluded.amenities,active=excluded.active,description=excluded.description,latitude=excluded.latitude,longitude=excluded.longitude,updated_at=now()`,
-          [input.id,input.name,input.city_id,input.locality,input.address,input.rate,input.opening,input.closing,input.amenities,input.active,input.description,input.latitude,input.longitude])
+          rate=excluded.rate,opening=excluded.opening,closing=excluded.closing,amenities=excluded.amenities,active=excluded.active,description=excluded.description,latitude=excluded.latitude,longitude=excluded.longitude,
+          google_place_id=excluded.google_place_id,google_coordinates_expires_at=excluded.google_coordinates_expires_at,updated_at=now()`,
+          [input.id,input.name,input.city_id,input.locality,input.address,input.rate,input.opening,input.closing,input.amenities,input.active,input.description,input.latitude,input.longitude,placeId,input.google_location_selected,priorExpiry])
         await tx.query('DELETE FROM venue_sports WHERE venue_id=$1',[input.id])
         await tx.query('DELETE FROM venue_images WHERE venue_id=$1',[input.id])
         for (const sport of new Set(input.sports)) await tx.query('INSERT INTO venue_sports VALUES($1,$2)',[input.id,sport])
@@ -237,11 +272,12 @@ export function adminRoutes(db) {
           ? await first(tx,'UPDATE announcements SET title=$1,body=$2,city_id=$3,audience=$4,published=$5 WHERE id=$6 RETURNING id',[...fields,input.id])
           : await first(tx,'INSERT INTO announcements(title,body,city_id,audience,published) VALUES($1,$2,$3,$4,$5) RETURNING id',fields)
         if (input.published&&!before?.published) {
-          await tx.query(`INSERT INTO notifications(user_id,title,body,href,kind,reference_id)
-            SELECT p.id,$1,$2,'/home','announcement',$5 FROM profiles p JOIN user_roles r ON r.user_id=p.id
-            LEFT JOIN user_preferences u ON u.user_id=p.id WHERE r.role='user' AND NOT p.suspended AND coalesce(u.notifications,true)
-            AND ($3::text IS NULL OR p.city_id=$3) AND ($4='all' OR ($4='newcomers' AND p.newcomer)
-            OR ($4='hosts' AND EXISTS(SELECT 1 FROM matches WHERE host_id=p.id)))`,[input.title,input.body,input.city_id,input.audience,item.id])
+          const recipients=await rows(tx,`SELECT p.id FROM profiles p JOIN user_roles r ON r.user_id=p.id
+            WHERE r.role='user' AND NOT p.suspended AND p.deactivated_at IS NULL
+            AND ($1::text IS NULL OR p.city_id=$1) AND ($2='all' OR ($2='newcomers' AND p.newcomer)
+            OR ($2='hosts' AND EXISTS(SELECT 1 FROM matches WHERE host_id=p.id)))`,[input.city_id,input.audience])
+          for (const recipient of recipients) await notify(tx,recipient.id,input.title,input.body,'/home',null,
+            {kind:'announcement',reference:item.id})
         }
         target=item.id
       }

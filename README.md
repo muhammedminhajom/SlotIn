@@ -1,30 +1,24 @@
 # SlotIn
 
-SlotIn is a sports discovery and community platform for players in Kerala. The landing page is at **/** and the staff console is at **/admin/login**. Both use one PostgreSQL data model and one server API.
+SlotIn is a sports discovery and community platform for players in Kerala. The landing page is at **/** and the staff console is at **/admin/login**. Both use one PostgreSQL data model and one server API. See the [production launch runbook](PRODUCTION.md) for deployment and the legacy data inventory.
 
 ## Run locally
 
-Use Node.js 24 or newer.
+Use Node.js 24 LTS and install with `npm ci`. To run Vite locally with a production-oriented `.env`, override the two mode flags in your terminal.
 
-```sh
-npm ci
+```powershell
+$env:NODE_ENV = 'development'
+$env:SLOTIN_MODE = 'development'
 npm run dev
 ```
 
-Open [the player website](http://localhost:5173) or [the admin console](http://localhost:5173/admin/login). The server creates and seeds its embedded PostgreSQL database in `.data/postgres` on first start. Changes persist across browser refreshes and restarts. A single local server process should use this database directory at a time.
-
-If port 5173 is already in use, open [the player website](http://localhost:5173) to check for a running SlotIn instance. To restart it, press Ctrl+C in its terminal and run `npm run dev` again. The `.env` file is optional for local development.
-
-Use **Sign in as demo player** at `/login` or **Sign in as demo admin** at `/admin/login`. These actions are available through loopback in demo mode. Create your own player account to try signup, onboarding, profile editing and password reset. The demo includes five Kerala cities, nine sports, fifteen fictional venues, thirty approved matches, one pending match, twenty fictional players, five newcomer pools and moderation examples. Dates are generated when the database is first seeded.
-
-`npm run db:seed` provisions an empty local demo database or applies the current reference data to a configured production database. Demo accounts are created only in demo mode. Demo registration signs in immediately and demo password reset provides a local reset link.
+Open [the local website](http://localhost:5173). With no database URL, development uses `.data/slotin` and adds supported cities, sports and platform defaults. Point development at staging email credentials before testing registration. The test suites inject a mailbox and build their own disposable fixtures.
 
 ## Project layout
 
 - `src/` contains the React, TypeScript and Vite player website and staff console.
 - `server/` contains Express routes, authorization, mail, seed data and the PostgreSQL adapters.
 - `migrations/` contains versioned PostgreSQL migrations applied at startup.
-- `01._admin_login/` through `11._settings/` contain the original HTML, screenshots and images. The live admin pages carry over the SlotIn Admin sidebar, workspace layouts and visual tokens and replace mock records with database-backed controls.
 - `slotin_admin_design_system.md` is the supplied design reference.
 
 ## Phase 2 workflows
@@ -33,11 +27,11 @@ Use **Sign in as demo player** at `/login` or **Sign in as demo admin** at `/adm
 - Joining locks the match before checking capacity. Players confirm any schedule overlap, and leaving records their participation status, releases the slot, alerts the host and notifies the next eligible person on the waiting list. The host can opt to play. Existing offline confirmed seats are preserved as separate seat records.
 - Staff can review, edit, approve, reject and cancel matches, inspect rosters, filter players and review participation, issue warnings, suspend or reactivate players, and upload venue and sports images. Metrics and their date ranges use stored data.
 - Changes to notifications, public listings and administrative records propagate through PostgreSQL `LISTEN/NOTIFY` and server-sent events. The API sends refresh signals, then checks access when retrieving updated records. Saved items, preferences and reports remain in PostgreSQL.
-- Email registration, verification, remembered sessions, password reset and logout use the existing authentication service. Google sign-in is optional. Existing accounts can connect Google from Settings by using the same verified email address.
+- SlotIn manages accounts, passwords, remembered sessions and logout. In production, Supabase Auth sends and validates verification and password reset links. Google sign-in is optional. Existing accounts can connect Google from Settings by using the same verified email address.
 
 ## Schema and modified files
 
-[001_initial.sql](migrations/001_initial.sql) contains the Phase 1 schema. [002_phase2.sql](migrations/002_phase2.sql) adds retained participation state, media, OAuth identities, notification metadata, moderation details and event triggers. [003_confirmed_slots.sql](migrations/003_confirmed_slots.sql) migrates offline seats and combines them with confirmed user participation for capacity calculations. Migrations apply in order at startup or during `npm run db:seed`. Back up a production database before upgrading.
+[001_initial.sql](migrations/001_initial.sql) contains the Phase 1 schema. [002_phase2.sql](migrations/002_phase2.sql) adds retained participation state, media, OAuth identities, notification metadata, moderation details and event triggers. [003_confirmed_slots.sql](migrations/003_confirmed_slots.sql) migrates offline seats and combines them with confirmed user participation for capacity calculations. [004_email_outbox.sql](migrations/004_email_outbox.sql) adds the private email queue and authentication email request cooldown. Migrations apply in order at startup or during `npm run db:seed`. Back up a production database before upgrading.
 
 | Area | Modified files |
 | --- | --- |
@@ -46,29 +40,56 @@ Use **Sign in as demo player** at `/login` or **Sign in as demo admin** at `/adm
 | SQL and tests | `migrations/002_phase2.sql`, `migrations/003_confirmed_slots.sql`, `tests/auth-migrations.test.mjs`, `tests/browser.mjs`, `tests/workflows.test.mjs` |
 | Configuration | `.env.example`, `package.json`, `package-lock.json`, `README.md` |
 
-## Deploy with Supabase PostgreSQL
+## Deploy with Supabase Auth and Mailercloud
 
-The working backend is retained. Local development uses embedded PostgreSQL through PGlite. A hosted deployment can use Supabase PostgreSQL with the existing SlotIn authentication, database-backed image storage and event stream.
+Hosting uses Supabase PostgreSQL or a standalone PostgreSQL database. Supabase Auth sends account verification and password recovery through its custom SMTP settings. The server creates each Supabase email identity on demand, binds it to the SlotIn profile ID and redeems its one-time links. Existing SlotIn accounts and staff roles work without importing passwords. Valid links already issued by SlotIn expire on their original schedule.
 
 1. Create a Supabase project and obtain a direct or **Session pooler** PostgreSQL connection string from **Connect**. Use TLS and credentials for a role that owns or can create the private `slotin` schema. Keep the schema outside the Data API and the connection string on your server. Use a session-capable connection for the realtime listener. [Supabase connection guide](https://supabase.com/docs/guides/database/connecting-to-postgres).
-2. Set the production variables listed below. Serve the application behind HTTPS with responses streamed through the reverse proxy. If the deployment has one trusted proxy that sets forwarding headers, set `TRUST_PROXY=1` and keep the Express server inaccessible directly.
-3. To create the first administrator, set `ADMIN_EMAIL` and your own unique `ADMIN_PASSWORD` of at least 12 characters. From the project directory run `npm ci`, then `npm run db:seed`. This applies migrations, sets up reference cities and sports, and provisions the administrator. The same provisioning runs on first startup with those variables present. Remove the admin password from the service environment once provisioning succeeds. Staff sign in at `/admin/login`.
-4. Run `npm run build` and deploy the built `dist/` together with the Express service. Launch with `npm start`. Verify the live HTTPS URL, an email verification and reset, staff approval, and a second browser session receiving the match update.
+2. In Mailercloud's Transactional Email platform, verify the sender domain, publish the DNS records Mailercloud specifies, and confirm the From address and relay credentials. Use `smtp-prod.mailrcld.com` on port `587` with STARTTLS if it is the host assigned to your account. If Mailercloud lists a different relay host, use that host in both the server and Supabase. Turn off **Open Tracking** and **Click Tracking** for the authentication sending domain before testing. Supabase sends these messages through its own SMTP client, so the domain settings apply to its messages. [Mailercloud SMTP settings](https://apidoc.mailercloud.com/guides/smtp-relay), [open tracking](https://help.mailercloud.com/en/articles/136-how-mailercloud-tracks-transactional-email-opens), [click tracking](https://apidoc.mailercloud.com/guides/click-tracking).
+3. In the SlotIn Supabase project's **Authentication → Email** settings, enable **Custom SMTP**. Enter the Mailercloud host, port `587`, SMTP username/password, verified sender address and sender name `SlotIn`. Enable the Email provider and email confirmation. Under Authentication settings, turn off **Allow new users to sign up** so SlotIn provisions the identities through the server-only Admin API. Use the project's **Authentication → URL Configuration** to set **Site URL** to the exact HTTPS `APP_ORIGIN` with no trailing slash. Keep the Send Email Auth Hook disabled for this project so Supabase uses its SMTP settings. Review the **Authentication → Rate Limits** email quota for your expected traffic. [Supabase custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp), [Auth configuration](https://supabase.com/docs/guides/auth/general-configuration), [URL configuration](https://supabase.com/docs/guides/auth/redirect-urls).
+4. In Supabase **Authentication → Email Templates**, paste [confirm-signup.html](supabase/email-templates/confirm-signup.html) into **Confirm signup** and set the subject to **Verify your SlotIn email**. Paste [reset-password.html](supabase/email-templates/reset-password.html) into **Reset password** and set the subject to **Reset your SlotIn password**. These templates link to SlotIn's confirmation form so an email scanner opening the URL does not redeem the token. [Supabase email templates](https://supabase.com/docs/guides/auth/auth-email-templates).
+5. Set the production values from [.env.example](.env.example) in your server's secret store. Serve the app behind HTTPS with responses streamed through the reverse proxy. If the deployment has one trusted proxy that sets forwarding headers, set `TRUST_PROXY=1` and keep the Express server inaccessible directly. [Supabase secret keys](https://supabase.com/docs/guides/getting-started/api-keys).
+6. Preserve the existing administrator. If the database has no super administrator, follow the one-time provisioning steps in [the launch runbook](PRODUCTION.md).
+7. Run `npm run build` and deploy the built `dist/` together with the Express service. Launch with `npm start`. Sign in as a super admin and use **Settings → Email delivery → Send test email** to check application SMTP. Then register a test player, verify the email, and request and redeem a password reset to check Supabase SMTP. Confirm both auth links go directly to SlotIn and check the Mailercloud activity log for inbox delivery.
 
 ### Environment variables
 
 | Variable | When to set it |
 | --- | --- |
-| `SLOTIN_MODE=production` | Hosted deployment. Default is local demo. |
+| `NODE_ENV=production`, `SLOTIN_MODE=production` | Both are required by `npm start`. |
 | `DATABASE_URL` | Production PostgreSQL connection string. |
-| `APP_ORIGIN` | Production HTTPS origin. For optional Google login, use the exact browser origin. |
-| `SMTP_URL`, `MAIL_FROM` | Production email delivery. |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | First production admin only. |
+| `APP_ORIGIN` | Exact production HTTPS origin, with no trailing slash. Match the Supabase Auth Site URL. |
+| `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | Supabase project HTTPS origin and server-only secret API key. |
+| `SMTP_HOST`, `SMTP_PORT` | Mailercloud SMTP host and port `587`. The server requires STARTTLS. |
+| `SMTP_USER`, `SMTP_PASS` | Mailercloud SMTP credentials, stored on the server and in Supabase Custom SMTP. |
+| `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | SlotIn display name and Mailercloud-verified sender address. |
+| `SUPPORT_EMAIL` | Official support inbox. Set `supportstolin@gmail.com` in production. This overrides the admin Support Contact setting when present. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Temporary inputs to the one-time provisioning command. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional Google sign-in. Register `APP_ORIGIN/api/auth/google/callback` as the exact authorized redirect URI for the Web OAuth client. [Google OpenID Connect setup](https://developers.google.com/identity/openid-connect/openid-connect). |
 | `HOST`, `PORT`, `TRUST_PROXY` | Service binding and reverse-proxy configuration. |
 | `DATA_DIR` | Optional alternate local PostgreSQL storage directory. |
 
 The [environment example](.env.example) lists placeholder values. The SQL schema is restricted to the backend connection, and row-level security is enabled for its tables. The server enforces user, staff, ownership and participation checks. Public listing photos must reference visible listings, profile pictures follow profile visibility, and report evidence stays staff-only. Uploads are validated and re-encoded as raster images.
+
+### Email delivery and troubleshooting
+
+Nodemailer sends welcome, hosting, joining, approval, rejection, cancellation, reminder and newcomer pool emails. A welcome email is queued after verification or when a new Google sign-in creates a verified SlotIn account. Match reminders run once a minute and are queued once per recipient and scheduled start time as the match enters its 24-hour window. The worker rechecks match status and participation before sending a reminder. The existing notification preference applies to the in-app inbox.
+
+The PostgreSQL outbox records status, attempt count and a short error code. Application logs use the outbox ID and omit passwords, links and recipient addresses. `sent` means the SMTP relay accepted the message. Check Mailercloud Activity for delivery and bounces, and Supabase Auth logs for verification and recovery requests. The worker retries explicit temporary SMTP rejections up to three total attempts. For `uncertain` sends, use the relay activity log to rule out acceptance before any manual resend. This avoids resending messages whose SMTP reply was lost.
+
+The admin test is limited to the current super admin's own verified account address, with a one-minute cooldown. For auth mail, use a dedicated sending domain if you need tracking enabled for other mail. If the relay classifies Supabase's SMTP messages as promotional by default, ask Mailercloud how it handles untagged transactional traffic for your account and check suppression behavior during rollout. [Mailercloud message classification](https://help.mailercloud.com/en/articles/241-transactional-vs-promotional-how-mailercloud-classifies-your-api-and-smtp-sends).
+
+## Phase 2.1 support and footer pages
+
+Migration [005_support.sql](migrations/005_support.sql) records the terms version and acknowledgement time on new accounts, adds the private `support_requests` and `support_replies` tables and extends the existing outbox to handle support email. Startup applies the migration automatically. Existing accounts keep their current access, and their acknowledgement history is left blank unless it was recorded by this implementation.
+
+1. Run `npm run dev` and open `/contact` in a signed-out browser. Try submitting empty fields, then send a complete enquiry with a test address. Copy the ticket reference and confirm you get the same reference if you resubmit an identical enquiry within the deduplication window.
+2. Open `/admin/login`, sign in with a verified staff account, then select **Support Inbox**. Find the reference, open the enquiry, change its priority or status, assign it to yourself and queue a reply. Existing `super_admin` and `support` roles can access this inbox. Opening a new enquiry marks it **Open** and updates the shared unread count.
+3. Use `npm test` for SMTP acceptance and failure cases with a mock transport, and `npm run test:browser` for the public pages, contact form and support inbox. Local development stores enquiries without starting application mail delivery. Use a separate staging database and test inbox for live mail checks. Staff can refresh a ticket to see each message's delivery status. Direct email replies received by the support mailbox are handled there. The ticket history shows the original web form enquiry and replies written in SlotIn.
+
+### Owner and legal review before publication
+
+The Privacy Policy and Terms are drafts dated 25 December 2026. Confirm the operator's legal identity, privacy or grievance contact, applicable jurisdiction and dispute process, and the eligibility and guardian-consent policy for children. Review the required product changes before admitting children where verifiable parental consent applies. Set a retention and deletion schedule for support requests, account history, provider logs and backups. Confirm provider contracts, processing locations, rights-request procedures and any future marketing opt-in before publication. Review those decisions against the current Indian DPDP framework and its phased commencement. [Digital Personal Data Protection Act, 2023](https://www.indiacode.nic.in/indiacode/handle/123456789/22037?view_type=browse), [DPDP Rules and enforcement timeline](https://www.meity.gov.in/documents/act-and-policies/digital-personal-data-protection-rules-2025-gDOxUjMtQWa), [commencement notification](https://www.meity.gov.in/static/uploads/2025/11/c56ceae6c383460ca69577428d36828b.pdf).
 
 ## Verify
 
@@ -78,11 +99,11 @@ npm run build
 npm run test:browser
 ```
 
-The API tests use disposable PostgreSQL. They check schema upgrades, signup and email verification with a test mailer, remembered sessions, password reset, onboarding, profile edits, roles and suspension, approval and rejection, simultaneous joins, schedule warnings, leaving, uploads, moderation, notifications, pool assignment, and date-filtered statistics. Browser verification exercises the built application, live updates across separate browser sessions and a 320px mobile layout. The browser test uses Microsoft Edge on Windows if installed, otherwise Chromium. To install the Playwright browser, run `npx playwright install chromium`. Set `PLAYWRIGHT_CHANNEL` to use another installed supported browser.
+The API tests use disposable PostgreSQL and simulated Supabase Auth and SMTP responses. They cover verification, recovery and session revocation, mail deduplication, access to the admin email test, and existing player and admin workflows. Browser verification exercises the built application, live updates across separate browser sessions and a 320px mobile layout. The browser test uses Microsoft Edge on Windows if installed, otherwise Chromium. To install the Playwright browser, run `npx playwright install chromium`. Set `PLAYWRIGHT_CHANNEL` to use another installed supported browser.
 
 ### Live services and Phase 3
 
-No live Supabase connection string, SMTP credentials or Google OAuth client credentials were available in this workspace. The local database and browser flows are verified, and the live provider paths need deployment verification. Google sign-in stays hidden until both client variables are set. Costs are displayed per player. SlotIn links to venue directions and keeps venue reservations and payments with their operators. Phase 3 scope has yet to be specified.
+The live Supabase, Mailercloud and Google provider paths need deployment verification. Google sign-in stays hidden until both client variables are set. Costs are displayed per player. SlotIn links to venue directions and keeps venue reservations and payments with their operators. Phase 3 scope has yet to be specified.
 
 ## Photography
 
@@ -90,3 +111,54 @@ The built-in image generation tool produced the two new project assets. Product 
 
 - [Hero photograph](public/media/hero.webp). Prompt **Premium editorial sports action photograph for the SlotIn web app. At an outdoor community football turf in Kerala at dusk, show three adult South Indian players competing for the ball, with the action anchored on the right, palms and floodlights in the distance, dark purple evening tones and room on the left for interface copy. No logos or text.**
 - [Newcomer photograph](public/media/newcomers.webp). Prompt **Photorealistic editorial photograph of a small mixed-gender group of adult South Indian amateur players meeting beside a neighborhood football turf in Kerala. Warm late-afternoon light, natural expressions and a wide crop. No logos or text.**
+
+## Branding and Google Maps
+
+SlotIn uses the supplied SVG for navigation and the favicon and the supplied PNG for the full brand, Apple touch icon, social previews and email logo. The site uses `APP_ORIGIN` for the absolute social image URL. Deploy the built assets, then paste the updated [confirmation](supabase/email-templates/confirm-signup.html) and [reset](supabase/email-templates/reset-password.html) HTML into Supabase to update auth email branding. Keep the existing Site URL and SMTP configuration.
+
+1. In Google Cloud, attach billing and enable **Maps JavaScript API** and **Places API (New)**. Create a separate browser API key and put it in `VITE_GOOGLE_MAPS_API_KEY` before building or starting Vite. Apply **Websites** application restrictions for the exact production and development origins you will use, and API restrictions for those two APIs only. Browser keys are visible to the browser, so restrict the key in Google Cloud before deploying. For production, create a JavaScript map ID, set `VITE_GOOGLE_MAPS_MAP_ID`, and rebuild. Use a custom map ID for hosted interactive map styling. [Load the Maps JavaScript API](https://developers.google.com/maps/documentation/javascript/load-maps-js-api), [advanced markers](https://developers.google.com/maps/documentation/javascript/advanced-markers/add-marker), [Places Autocomplete](https://developers.google.com/maps/documentation/javascript/place-autocomplete-new).
+2. `GOOGLE_MAPS_API_KEY` is the private key reserved for server-side Google APIs. This implementation uses the browser SDK for maps and autocomplete. If you later use the private key for server-side requests, restrict it to your server egress IP addresses and the specific APIs you call. Standard Google Maps direction links work without credentials. [Google Maps API security](https://developers.google.com/maps/api-security-best-practices), [Maps URLs](https://developers.google.com/maps/documentation/urls/get-started).
+3. In **Admin → Venues**, enter coordinates from the venue or use Places and verify the suggested listing information against the venue’s own records. Click or drag the map pin to adjust the location. Migration `006_venue_places.sql` adds the Place ID and a timestamp for temporary Google coordinates. Those coordinates expire after 29 days and the app clears them. At that point the listing still has an address, directions and its Place ID. Select the place again or enter independent venue coordinates to restore the pin. Existing manual coordinates are retained. [Google Maps Platform service terms](https://cloud.google.com/maps-platform/terms/maps-service-terms).
+
+Users can switch between venue lists and maps, filter by city, sport or address, and request location explicitly. Distance is straight-line distance calculated in the browser. Venues without stored coordinates remain searchable with address-based directions. Maps load on demand, and directions remain available after a key, permission, network or quota failure.
+
+## Color theme
+
+Choose **Light Mode**, **Dark Mode**, or **System Default** in the desktop navbar, mobile menu, or appearance settings. The browser applies the last choice before rendering and synchronizes local changes across tabs. On sign-in, an existing account preference is restored. A new account can start with the browser choice. The browser keeps the current theme on sign-out. System Default follows live changes to the device setting.
+
+[Migration 007](migrations/007_theme_preference.sql) stores the preference on player and staff profiles and runs automatically at startup. Google Maps receives the active color scheme when creating the map. When the theme changes, SlotIn keeps the map viewport and recreates the map using the already-loaded SDK. Live map styling depends on the configured Google map ID. [Google Maps color schemes](https://developers.google.com/maps/documentation/javascript/mapcolorscheme).
+
+## Player settings
+
+Open **Settings** in the profile menu or mobile navigation. Each section has a direct URL under `/settings`. Search links to the relevant panel. Profile, sports, location and scheduling forms have separate save and discard controls.
+
+[Migration 008](migrations/008_user_settings.sql) runs at startup. It adds per-account preferences, session metadata, login activity, pending verified email changes and saved city/locality entries. It also adds support screenshots, block dates and queued in-app delivery fields. Existing profile, sports, session, block, report, email outbox and support records are reused. Login history and block dates start being recorded after migration. Earlier records with unavailable dates or device details show that explicitly.
+
+| API | Purpose |
+| --- | --- |
+| `GET /api/settings`, `PATCH /api/settings/preferences/:section` | Read and update validated settings for the current account |
+| `PUT /api/settings/profile`, `PUT /api/settings/sports`, `PUT /api/settings/location` | Save profile, playing preferences or location details |
+| `GET/POST /api/settings/locations`, `DELETE /api/settings/locations/:id` | Manage saved playing locations |
+| `POST /api/settings/email`, `POST /api/settings/email/confirm`, `DELETE /api/settings/google` | Verify a new email before switching addresses and manage the linked Google login |
+| `GET /api/settings/sessions`, `DELETE /api/settings/sessions/:id` or `/others` | Read session and login history and revoke other player sessions |
+| `GET /api/settings/blocks`, `GET /api/matches/:id/players/:player` | Read the block list or the details a confirmed teammate chooses to share |
+| `GET /api/contact/mine`, updated `POST /api/contact` | Read your own tickets and replies, or submit a ticket, screenshot and feedback |
+| `GET /api/settings/export`, `POST /api/settings/deactivate`, updated `DELETE /api/profile` | Export account data, deactivate or confirm permanent deletion |
+
+The application checks notification settings at queueing and again before sending deferred in-app or Mailercloud messages. Match reminders use the existing scheduler and email worker. Profile details beyond the display name and avatar are opt-in and visible only within a shared match. Match history shared through that view is summarized by sport. Blocks apply in both directions to match chat and group notifications.
+
+**Production setup.** Use the existing PostgreSQL, Mailercloud, Supabase Auth, Google OAuth and Maps configuration described above. New-address verification uses the application’s Mailercloud relay. After the recipient confirms the link, SlotIn updates the associated Supabase identity through its server-side Admin API if one exists. This flow ends the account’s active sessions. Verify a new-address change and a quiet-hours alert using the deployment’s relay. Test live Google sign-in and map tiles with the deployment credentials. [Supabase Admin email updates](https://supabase.com/docs/reference/javascript/auth-admin-updateuserbyid).
+
+**Additional work.** Authenticator 2FA and recovery codes require a second-factor flow in SlotIn sign-in. Browser push requires subscription storage, a service worker and delivery configuration. Standalone direct messages, match invitations and group invitation controls depend on their respective product workflows. Marketing, promotional or digest emails, optional analytics and translated interfaces require their own delivery, consent or translation work. The published retention and child-account policies remain subject to the owner review described on the legal pages. Deletion follows the existing application rules for hosted matches and retained support correspondence.
+
+Run `npm test` for API, database and mocked mail tests. Run `npm run test:browser` for the production build and desktop/mobile browser checks.
+
+<details>
+<summary>Settings implementation files</summary>
+
+- Settings screens and styles in `src/settings.tsx`, `src/settings-account.tsx`, `src/settings-controls.tsx`, `src/settings-experience.tsx`, `src/settings-help.tsx`, `src/settings-preferences.ts` and `src/settings.css`.
+- Routing, profile, discovery, match, maps and UI integration in `src/main.tsx`, `src/state.tsx`, `src/model.ts`, `src/account.tsx`, `src/discovery.tsx`, `src/matches.tsx`, `src/community.tsx`, `src/maps.tsx`, `src/maps.css`, `src/style.css`, `src/theme.tsx`, `src/theme.css`, `src/ui.tsx`, `src/support-pages.tsx` and `src/admin-support.tsx`.
+- Settings API and preference policies in `server/settings.mjs`, `server/settings-defaults.json` and `server/settings-policy.mjs`. Existing flows updated in `server/app.mjs`, `server/auth.mjs`, `server/http.mjs`, `server/google.mjs`, `server/supabase-auth.mjs`, `server/player.mjs`, `server/matches.mjs`, `server/email.mjs`, `server/email-templates.mjs`, `server/support.mjs` and `server/admin.mjs`.
+- Database and verification in `migrations/008_user_settings.sql`, `tests/settings.test.mjs`, `tests/email-auth.test.mjs` and `tests/browser.mjs`.
+
+</details>

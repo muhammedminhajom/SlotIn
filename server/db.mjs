@@ -1,15 +1,16 @@
 import { mkdir, readdir, readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { EventEmitter } from 'node:events'
-import { PGlite } from '@electric-sql/pglite'
 import pg from 'pg'
 
-export async function openDatabase({ databaseUrl = process.env.DATABASE_URL, dataDir } = {}) {
-  const directory = dataDir ?? process.env.DATA_DIR ?? '.data/postgres'
+export async function openDatabase({ databaseUrl, dataDir, tls=false } = {}) {
+  const directory = dataDir ?? process.env.DATA_DIR ?? '.data/slotin'
   if (!databaseUrl && directory !== 'memory://') await mkdir(dirname(directory), { recursive:true })
   const db = databaseUrl
-    ? new pg.Pool({ connectionString: databaseUrl, options: '-c search_path=slotin,pg_catalog' })
-    : new PGlite(directory)
+    ? new pg.Pool({ connectionString:databaseUrl, ...(tls&&{ssl:{rejectUnauthorized:true}}),
+      connectionTimeoutMillis:5000, options:'-c search_path=slotin,pg_catalog' })
+    : new (await import('@electric-sql/pglite')).PGlite(directory)
+  if (databaseUrl) db.on('error',error=>console.error('SlotIn database connection failed.',{code:error.code}))
 
   const transaction = databaseUrl ? async (work) => {
     const client = await db.connect()
@@ -26,25 +27,30 @@ export async function openDatabase({ databaseUrl = process.env.DATABASE_URL, dat
     }
   } : (work) => db.transaction(work)
 
-  await db.query('CREATE SCHEMA IF NOT EXISTS slotin')
-  await db.query('CREATE TABLE IF NOT EXISTS slotin.schema_migrations (name text PRIMARY KEY)')
-  const migrations = new URL('../migrations/', import.meta.url)
-  for (const name of (await readdir(migrations)).sort()) {
-    const sql = (await readFile(new URL(name, migrations), 'utf8')).replace(/^\uFEFF/, '')
-    await transaction(async (client) => {
-      await client.query("SELECT pg_advisory_xact_lock(137932)")
-      if (await first(client,'SELECT name FROM slotin.schema_migrations WHERE name=$1',[name])) return
-      await (client.exec ? client.exec(sql) : client.query(sql))
-      await client.query('INSERT INTO slotin.schema_migrations VALUES($1)',[name])
-    })
-  }
-  if (!databaseUrl) await db.query('SET search_path TO slotin,pg_catalog')
-  const changes = new EventEmitter().setMaxListeners(0)
-  const emit = (payload) => changes.emit('change',payload)
-  const stop = databaseUrl ? await listenToPostgres(db,emit) : await db.listen('slotin_changes',emit)
-  return {
-    query: db.query.bind(db), transaction, changes,
-    close: async () => { await stop(); await (databaseUrl ? db.end() : db.close()) }
+  try {
+    await db.query('CREATE SCHEMA IF NOT EXISTS slotin')
+    await db.query('CREATE TABLE IF NOT EXISTS slotin.schema_migrations (name text PRIMARY KEY)')
+    const migrations = new URL('../migrations/', import.meta.url)
+    for (const name of (await readdir(migrations)).sort()) {
+      const sql = (await readFile(new URL(name, migrations), 'utf8')).replace(/^\uFEFF/, '')
+      await transaction(async (client) => {
+        await client.query("SELECT pg_advisory_xact_lock(137932)")
+        if (await first(client,'SELECT name FROM slotin.schema_migrations WHERE name=$1',[name])) return
+        await (client.exec ? client.exec(sql) : client.query(sql))
+        await client.query('INSERT INTO slotin.schema_migrations VALUES($1)',[name])
+      })
+    }
+    if (!databaseUrl) await db.query('SET search_path TO slotin,pg_catalog')
+    const changes = new EventEmitter().setMaxListeners(0)
+    const emit = (payload) => changes.emit('change',payload)
+    const stop = databaseUrl ? await listenToPostgres(db,emit) : await db.listen('slotin_changes',emit)
+    return {
+      query: db.query.bind(db), transaction, changes,
+      close: async () => { await stop(); await (databaseUrl ? db.end() : db.close()) }
+    }
+  } catch (error) {
+    await (databaseUrl?db.end():db.close())
+    throw error
   }
 }
 
@@ -74,7 +80,7 @@ async function listenToPostgres(pool,emit) {
         connection=undefined
       }
       if (!closed) {
-        console.error('SlotIn could not open its database event stream:',error.message)
+        console.error('SlotIn could not open its database event stream.',{code:error.code})
         reconnect()
       }
     }

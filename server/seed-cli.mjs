@@ -1,19 +1,17 @@
-import { existsSync } from 'node:fs'
 import { openDatabase } from './db.mjs'
-import { provisionAdmin, seedDemo, seedReference } from './seed.mjs'
-if (existsSync('.env')) process.loadEnvFile()
-const production=process.env.SLOTIN_MODE==='production'
-if (production&&!process.env.DATABASE_URL) throw new Error('Production requires DATABASE_URL.')
-if (!production&&process.env.DATABASE_URL) throw new Error('Demo data is intended for the local database.')
-const db = await openDatabase()
+import { seedReference } from './seed.mjs'
+import { databaseUrl, loadEnvironment } from './config.mjs'
+loadEnvironment()
+let db
 try {
-  if (production) {
-    await seedReference(db)
-    if (process.env.ADMIN_EMAIL || process.env.ADMIN_PASSWORD) await provisionAdmin(db,process.env.ADMIN_EMAIL,process.env.ADMIN_PASSWORD)
-  } else {
-    await seedDemo(db)
-  }
-  console.log('SlotIn database is ready.')
+  const development=process.argv.includes('--local')
+  if (development&&process.env.DATABASE_URL) throw new Error('Clear DATABASE_URL before seeding the local database.')
+  db=await openDatabase({databaseUrl:databaseUrl(process.env,!development),tls:!development})
+  await seedReference(db)
+  console.log('SlotIn migrations and reference data are ready.')
+} catch(error) {
+  console.error('SlotIn database setup failed.',error.code??(db?'Check schema write permissions.':error instanceof TypeError?'Check DATABASE_URL.':error.message.startsWith('DATABASE_URL')||error.message.startsWith('Clear DATABASE_URL')?error.message:'Check database connectivity and migration permissions.'))
+  process.exitCode=1
 } finally {
-  await db.close()
+  await db?.close()
 }

@@ -1,0 +1,79 @@
+{
+  "general": {
+    "language": "en",
+    "clock": "12",
+    "date": "text",
+    "automaticTimezone": true,
+    "homepage": "/home",
+    "matchView": "grid",
+    "compact": false,
+    "countdown": true,
+    "recommendations": true
+  },
+  "privacy": {
+    "visibility": "participants",
+    "avatar": true,
+    "city": false,
+    "sports": false,
+    "skill": false,
+    "history": false,
+    "hosted": false,
+    "statistics": false,
+    "online": false,
+    "personalized": true,
+    "location": true
+  },
+  "notifications": {
+    "app": true,
+    "email": true,
+    "muted": false,
+    "match_joined": true,
+    "match_approved": true,
+    "match_rejected": true,
+    "match_cancelled": true,
+    "match_rescheduled": true,
+    "venue_changed": true,
+    "player_joined": true,
+    "player_left": true,
+    "waiting_list": true,
+    "pool_joined": true,
+    "pool_assigned": true,
+    "match_message": true,
+    "announcements": true,
+    "reminders": [1440],
+    "quiet": false,
+    "start": "22:00",
+    "end": "07:00",
+    "days": [1, 2, 3, 4, 5, 6, 7],
+    "timezone": "Asia/Kolkata",
+    "new_device": true,
+    "password_changed": true,
+    "email_changed": true
+  },
+  "sports": {
+    "days": [],
+    "times": [],
+    "price": "both",
+    "maxCost": null,
+    "style": "any",
+    "beginner": false,
+    "newcomer": false,
+    "pools": true
+  },
+  "location": {
+    "radius": 20,
+    "view": "list",
+    "mapTheme": "website"
+  },
+  "accessibility": {
+    "size": "default",
+    "contrast": false,
+    "spacing": false,
+    "underline": false,
+    "focus": false,
+    "motion": false,
+    "transitions": false,
+    "systemMotion": true,
+    "targets": false
+  }
+}

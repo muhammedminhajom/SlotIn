@@ -1,73 +1,85 @@
-﻿import express from 'express'
-import { once } from 'node:events'
+﻿import { once } from 'node:events'
 import { createServer as createHttpServer } from 'node:http'
 import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { openDatabase } from './db.mjs'
-import { provisionAdmin, seedDemo, seedReference } from './seed.mjs'
+import { first, openDatabase } from './db.mjs'
+import { seedReference } from './seed.mjs'
 import { createApp, sendReminders } from './app.mjs'
+import { createEmailService, mailercloudTransport, supportEmail } from './email.mjs'
+import { createSupabaseAuth } from './supabase-auth.mjs'
+import { loadEnvironment, protectBrowserMapsKey, serverConfig } from './config.mjs'
+import { mountWebsite } from './website.mjs'
 
-if (existsSync('.env')) process.loadEnvFile()
-
+let config,smtp,supabaseAuth
 const dev=process.argv.includes('--dev')
-const demo=process.env.SLOTIN_MODE!=='production'
-const port=Number(process.env.PORT || (dev?5173:4173))
-const host=process.env.HOST || '127.0.0.1'
-const origin=process.env.APP_ORIGIN || 'http://localhost:'+port
-if (!demo && (!process.env.DATABASE_URL || !process.env.SMTP_URL || !process.env.MAIL_FROM || !origin.startsWith('https://'))) {
-  throw new Error('Production requires DATABASE_URL, SMTP_URL, MAIL_FROM and an HTTPS APP_ORIGIN.')
-}
-if (demo && process.env.DATABASE_URL) throw new Error('Demo mode uses the local database. Configure production mode to use DATABASE_URL.')
-if (!dev && !existsSync('dist/index.html')) throw new Error('Run npm run build first.')
-
-let app, db, vite
-const server=createHttpServer((req,res)=>{
-  if (app) return app(req,res)
-  res.writeHead(503,{'Content-Type':'text/plain; charset=utf-8','Retry-After':'2'})
-  res.end('SlotIn is starting. Try again in a moment.')
-})
 try {
-  server.listen(port,host)
-  await once(server,'listening')
+  loadEnvironment()
+  config=serverConfig(process.env,dev)
+  if (config.production&&!existsSync('dist/index.html')) throw new Error('Run npm run build first.')
+  smtp=config.production?mailercloudTransport(process.env):null
+  if (process.env.SUPABASE_URL) supabaseAuth=createSupabaseAuth({url:process.env.SUPABASE_URL,secret:process.env.SUPABASE_SECRET_KEY})
 } catch (error) {
-  if (error.code!=='EADDRINUSE') throw error
-  console.error(`SlotIn could not start because ${host}:${port} is in use.`)
-  if (dev) console.error(`If SlotIn is already running, open ${origin}. To restart it, stop the existing server first.`)
+  console.error('SlotIn startup configuration:',error.code?'Check the environment file format and permissions.':error.message)
   process.exit(1)
 }
 
+let server,db,vite,emailService
 try {
-  db=await openDatabase()
-  if (demo) await seedDemo(db)
-  else {
-    await seedReference(db)
-    if (process.env.ADMIN_EMAIL || process.env.ADMIN_PASSWORD) await provisionAdmin(db,process.env.ADMIN_EMAIL,process.env.ADMIN_PASSWORD)
+  db=await openDatabase({databaseUrl:config.databaseUrl,tls:config.production})
+  if (config.production&&await first(db,"SELECT 1 FROM platform_settings WHERE key IN ('demo_seed_v1','demo_local_login')")) {
+    throw Object.assign(new Error('Legacy fixture markers detected.'),{code:'LEGACY_FIXTURES'})
   }
-  const website=createApp(db,{demo,secure:!demo,origin})
+  await seedReference(db)
+  await supportEmail(db)
+  if (smtp) emailService=createEmailService(db,{origin:config.origin,...smtp})
+  const website=createApp(db,{secure:config.production,origin:config.origin,trustProxy:config.trustProxy,supabaseAuth,emailService})
+  server=createHttpServer(website)
   if (dev) {
+    protectBrowserMapsKey(process.env)
     const { createServer }=await import('vite')
-    vite=await createServer({server:{middlewareMode:true,hmr:{server}},appType:'spa'})
+    vite=await createServer({envPrefix:['VITE_GOOGLE_MAPS_API_KEY','VITE_GOOGLE_MAPS_MAP_ID'],server:{middlewareMode:true,hmr:{server}},appType:'spa'})
     website.use(vite.middlewares)
-  } else {
-    website.use(express.static('dist'))
-    website.get('/{*path}',(_req,res)=>res.sendFile(resolve('dist/index.html')))
-  }
-  app=website
+  } else mountWebsite(website,db,config.origin)
+  server.listen(config.port,config.host)
+  await once(server,'listening')
 } catch (error) {
-  server.close()
+  server?.close()
   await vite?.close()
   await db?.close()
-  throw error
+  console.error('SlotIn could not start.',error.code==='EADDRINUSE'?'The configured port is already in use.':
+    error.code==='LEGACY_FIXTURES'?'Legacy fixture markers were found. Review the database before using it for production.':
+    'Check PostgreSQL connectivity, schema permissions, support email configuration and build assets.',{code:error.code})
+  process.exit(1)
 }
 
-const timer=setInterval(()=>sendReminders(db).catch(console.error),60000)
-timer.unref()
-console.log('SlotIn is ready at '+origin+(demo?' (development demo)':''))
-for (const signal of ['SIGINT','SIGTERM']) process.once(signal,async()=>{
-  clearInterval(timer)
+const shutdown=new AbortController()
+let reminderTask,deliveryTask
+function reminders() {
+  if (reminderTask) return
+  reminderTask=db.query('UPDATE venues SET latitude=NULL,longitude=NULL,google_coordinates_expires_at=NULL WHERE google_coordinates_expires_at<=now()')
+    .then(()=>sendReminders(db,emailService)).catch(error=>{
+      console.error('SlotIn reminder worker failed.',{code:error.code})
+    }).finally(()=>{reminderTask=undefined})
+}
+function delivery() {
+  if (!emailService||deliveryTask) return
+  deliveryTask=emailService.drain(shutdown.signal).catch(error=>{
+    console.error('SlotIn email worker failed.',{code:error.code})
+  }).finally(()=>{deliveryTask=undefined})
+}
+const reminderTimer=setInterval(reminders,60000).unref()
+const emailTimer=emailService?setInterval(delivery,5000).unref():null
+reminders()
+delivery()
+console.log('SlotIn is ready at '+config.origin)
+async function stop() {
+  if (shutdown.signal.aborted) return
+  shutdown.abort()
+  clearInterval(reminderTimer)
+  clearInterval(emailTimer)
   server.close()
   server.closeAllConnections()
   await vite?.close()
+  await Promise.all([reminderTask,deliveryTask])
   await db.close()
-})
-
+}
+for (const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>void stop())

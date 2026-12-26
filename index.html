@@ -3,13 +3,34 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#f7f6fc" />
+  <meta name="theme-color" content="#1e1b4b" />
+  <style>
+    html { color-scheme: light; background: #F5F4FB; }
+    html[data-theme="dark"] { color-scheme: dark; background: #100F24; }
+    @media (prefers-color-scheme: dark) { html:not([data-theme]) { color-scheme: dark; background: #100F24; } }
+  </style>
+  <script>
+    (() => {
+      let selected;
+      try { selected = localStorage.getItem('slotin.theme'); } catch {}
+      const dark = selected === 'dark' || (selected !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      document.querySelector('meta[name="theme-color"]').content = dark ? '#100F24' : '#1E1B4B';
+    })();
+  </script>
   <meta name="description" content="Find your game and meet your team. Discover local sports matches, venues and welcoming sports communities across Kerala." />
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="/slotin-icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/media/slotin-logo-1024.png" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="SlotIn | Find Your Game. Meet Your Team." />
+  <meta property="og:image" content="/media/slotin-logo-1024.png" />
+  <meta property="og:image:alt" content="SlotIn logo" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:image" content="/media/slotin-logo-1024.png" />
   <title>SlotIn | Find Your Game. Meet Your Team.</title>
 </head>
 <body>
-  <div id="root"></div>
+  <div id="root"><div role="status" aria-label="Loading SlotIn" style="display:grid;place-items:center;min-height:100vh"><img src="/slotin-icon.svg" width="64" height="64" alt="SlotIn" /></div></div>
   <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>

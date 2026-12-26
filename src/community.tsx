@@ -3,23 +3,40 @@ import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, CalendarDays, Clock, Flag, MapPin, Search, Users } from 'lucide-react'
 import { useData, useStore } from './state'
 import { belongs, dateText, isUpcoming, money, slots, timeKey, timeText, type Pool, type Profile } from './model'
-import { Directions, Empty, ErrorBox, Header, MatchCard, SaveButton, SectionHead, Skeleton, SlotBar, VenueCard, useAction } from './ui'
+import { Empty, ErrorBox, Header, MatchCard, SaveButton, SectionHead, Skeleton, SlotBar, VenueCard, useAction } from './ui'
+import { VenueMap, VenueLocation, nearbyMatches, useLocationPoint } from './maps'
+import { cityCenters, coordinates, distanceKm } from './maps-sdk'
 
 export function Venues() {
- const {catalog,catalogError,refresh}=useStore()
+ const {catalog,catalogError,refresh,user}=useStore()
  const [query,setQuery]=useState('')
  const [city,setCity]=useState('')
  const [sport,setSport]=useState('')
  const [rate,setRate]=useState('')
  const [open,setOpen]=useState(false)
+ const [view,setMapView]=useState<boolean>()
+ const mapView=view??user?.settings?.location?.view==='map'
+ const radius=user?.settings?.location?.radius??20
+ const location=useLocationPoint()
+ const point=location.point
  const time=timeKey(new Date().toISOString())
  const venues=catalog?.venues.filter(v=>
-  (!query||[v.name,v.city_name,v.locality].join(' ').toLowerCase().includes(query.toLowerCase().trim()))&&
+  (!query||[v.name,v.city_name,v.locality,v.address].join(' ').toLowerCase().includes(query.toLowerCase().trim()))&&
   (!city||v.city_id===city)&&(!sport||v.sports.includes(sport))&&(!rate||v.rate<=Number(rate))&&(!open||(v.opening<=time&&v.closing>time)))
+ const ordered=point&&venues?[...venues].sort((a,b)=>{
+  const first=coordinates(a),second=coordinates(b)
+  return (first?distanceKm(point,first):1e9)-(second?distanceKm(point,second):1e9)
+ }):venues
+ const venueIds=new Set(venues?.map(venue=>venue.id))
+ const nearby=point?nearbyMatches((catalog?.matches??[]).filter(match=>venueIds.has(match.venue_id)),point)
+  .filter(match=>distanceKm(point,coordinates(match)!)<=radius).slice(0,6):[]
  return <div className="wrap page"><Header title="Explore Venues" description="Discover turfs, courts and sports grounds across Kerala."/>
   <div className="surface venue-filter"><label className="search-field"><Search size={18}/><input type="search" aria-label="Search venues" placeholder="Search by venue or locality" value={query} onChange={e=>setQuery(e.target.value)}/></label><label>City<select value={city} onChange={e=>setCity(e.target.value)}><option value="">All cities</option>{catalog?.cities.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Sport<select value={sport} onChange={e=>setSport(e.target.value)}><option value="">All sports</option>{catalog?.sports.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><label>Maximum hourly rate (₹)<input type="number" min={0} value={rate} onChange={e=>setRate(e.target.value)} placeholder="Any"/></label><label className="check"><input type="checkbox" checked={open} onChange={e=>setOpen(e.target.checked)}/>Open now</label></div>
   <div className="results-bar"><strong>{venues?.length??0} venues</strong><button className="text-link" onClick={()=>{setQuery('');setCity('');setSport('');setRate('');setOpen(false)}}>Reset filters</button></div><ErrorBox message={catalogError} retry={()=>void refresh()}/>
-  {venues?venues.length?<div className="card-grid">{venues.map(v=><VenueCard key={v.id} venue={v}/>)}</div>:<Empty title="No venues found" body="Try a different city, sport or hourly rate."/>:<Skeleton/>}
+  <div className="button-row spaced"><button type="button" className="btn btn-outline" aria-pressed={!mapView} onClick={()=>setMapView(false)}>List View</button><button type="button" className="btn btn-outline" aria-pressed={mapView} onClick={()=>setMapView(true)}>Map View</button><button type="button" className="btn btn-outline" disabled={location.locating} onClick={location.locate}>{location.locating?'Locating…':'Use My Location'}</button></div>
+  {location.notice&&<p role="status">{location.notice}</p>}
+  {ordered?mapView?<VenueMap venues={ordered} point={point??(!ordered.some(v=>coordinates(v))?cityCenters[city]:null)}/>:ordered.length?<div className="card-grid">{ordered.map(v=>{const pin=coordinates(v);return <VenueCard key={v.id} venue={v} distance={point&&pin?distanceKm(point,pin):undefined}/>})}</div>:<Empty title="No venues found" body="Try a different city, sport or hourly rate."/>:<Skeleton/>}
+  {point&&<section className="feed-section"><SectionHead title="Nearby Matches" description={`Upcoming matches at filtered venues within ${radius} km, measured in a straight line.`}/>{nearby.length?<div className="card-grid">{nearby.map(match=><MatchCard key={match.id} match={match}/>)}</div>:<p>No upcoming matches with mapped venues within {radius} km.</p>}</section>}
  </div>
 }
 export function VenueDetails() {
@@ -32,7 +49,7 @@ export function VenueDetails() {
  const time=timeKey(new Date().toISOString())
  return <div className="wrap page"><Link className="text-link back-link" to="/venues"><ArrowLeft size={17}/> Explore venues</Link><div className="detail-feature"><img src={venue.images[image]||'/media/football.webp'} alt={venue.name}/><div><span className="tag">{venue.opening<=time&&venue.closing>time?'Open now':'Closed now'}</span><h1>{venue.name}</h1><p><MapPin size={17}/> {venue.address}</p></div><SaveButton id={venue.id} venue/></div>
   {venue.images.length>1&&<div className="chips gallery-thumbs">{venue.images.map((src,i)=><button className="icon-button" key={i} aria-label={'View image '+(i+1)} aria-pressed={image===i} onClick={()=>setImage(i)}><img src={src} alt=""/></button>)}</div>}
-  <div className="two-grid spaced"><section className="surface stack"><h2>Venue information</h2>{venue.description&&<p>{venue.description}</p>}<div className="chips">{venue.sports.map(s=><span className="tag" key={s}>{catalog?.sports.find(item=>item.id===s)?.name??s}</span>)}</div><p>{venue.amenities||'Contact the venue for amenity information.'}</p><p><Clock size={17}/> {venue.opening}–{venue.closing} IST</p><Directions address={venue.latitude!=null&&venue.longitude!=null?venue.latitude+','+venue.longitude:venue.name+', '+venue.address}/></section><section className="surface stack"><h2>{money(venue.rate)} {venue.rate>0&&<small>per hour</small>}</h2><p>Contact the operator to confirm court availability and reserve your time.</p><Link className="btn btn-primary" to={'/host-match?venue='+venue.id}>Host match here <ArrowRight size={17}/></Link><Link className="text-link" to={'/my-reports?target='+encodeURIComponent('/venues/'+venue.id)}><Flag size={14}/> Report venue details</Link></section></div>
+  <div className="two-grid spaced"><section className="surface stack"><h2>Venue information</h2>{venue.description&&<p>{venue.description}</p>}<div className="chips">{venue.sports.map(s=><span className="tag" key={s}>{catalog?.sports.find(item=>item.id===s)?.name??s}</span>)}</div><p>{venue.amenities||'Contact the venue for amenity information.'}</p><p><Clock size={17}/> {venue.opening}–{venue.closing} IST</p><VenueLocation title={venue.name} address={venue.address} venue={venue}/></section><section className="surface stack"><h2>{money(venue.rate)} {venue.rate>0&&<small>per hour</small>}</h2><p>Contact the operator to confirm court availability and reserve your time.</p><Link className="btn btn-primary" to={'/host-match?venue='+venue.id}>Host match here <ArrowRight size={17}/></Link><Link className="text-link" to={'/my-reports?target='+encodeURIComponent('/venues/'+venue.id)}><Flag size={14}/> Report venue details</Link></section></div>
   <section className="feed-section"><SectionHead title="Upcoming Matches at This Venue"/>{matches.length?<div className="card-grid">{matches.map(item=><MatchCard key={item.id} match={item}/>)}</div>:<Empty title="No upcoming matches at this venue"/>}</section>
  </div>
 }
@@ -64,6 +81,7 @@ export function Newcomer({detail=false}:{detail?:boolean}) {
  const [skill,setSkill]=useState('')
  const [period,setPeriod]=useState('')
  const [joinedOnly,setJoinedOnly]=useState(false)
+ const [mapView,setMapView]=useState(false)
  const visible=data?.filter(p=>!id||p.id===id)
  const key=personal?.pools.map(p=>p.id).join(',')??''
  useEffect(()=>{reload()},[key,reload])
@@ -84,6 +102,7 @@ export function Newcomer({detail=false}:{detail?:boolean}) {
    <div className="surface venue-filter spaced"><label>City<select value={city} onChange={e=>{setCity(e.target.value);setLocality('')}}><option value="">Any city</option>{catalog?.cities.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Sport<select value={sport} onChange={e=>setSport(e.target.value)}><option value="">Any sport</option>{catalog?.sports.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><label>Locality<select value={locality} onChange={e=>setLocality(e.target.value)}><option value="">Any locality</option>{(catalog?.cities.find(c=>c.id===city)?.localities??[]).map(item=><option key={item}>{item}</option>)}</select></label><label>Skill<select value={skill} onChange={e=>setSkill(e.target.value)}><option value="">Any skill</option>{skills.map(item=><option key={item}>{item}</option>)}</select></label><label>Playing time<select value={period} onChange={e=>setPeriod(e.target.value)}><option value="">Any time</option>{['Morning','Afternoon','Evening'].map(item=><option key={item}>{item}</option>)}</select></label><label className="check"><input type="checkbox" checked={joinedOnly} onChange={e=>setJoinedOnly(e.target.checked)}/>My pools</label></div>
   </>}
   <section className="feed-section" id="pools">{!detail&&<SectionHead title="Newcomer Pools"/>}<ErrorBox message={error} retry={reload}/>{pools?pools.length?<div className={detail?'narrow pool-details':'card-grid'}>{pools.map(p=><PoolCard key={p.id} pool={p} detail/>)}</div>:<Empty title="No matching pools" body="Try a different sport, city or playing time."/>:<Skeleton/>}</section>
+  {pools&&pools.length>0&&<section className="feed-section stack"><button type="button" className="btn btn-outline" aria-expanded={mapView} onClick={()=>setMapView(value=>!value)}>{mapView?'Hide pool venue map':'Show pool venue map'}</button>{mapView&&<VenueMap venues={(catalog?.venues??[]).filter(venue=>pools.some(pool=>pool.venue_id===venue.id))}/>}</section>}
   {!detail&&<section className="feed-section"><SectionHead title="Beginner-Friendly Games" link="/explore?beginner=1"/>{games.length?<div className="card-grid">{games.map(m=><MatchCard key={m.id} match={m}/>)}</div>:<Empty title="No matching beginner games"/>}</section>}
  </div>
 }

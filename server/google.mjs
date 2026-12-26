@@ -2,6 +2,8 @@
 import { z } from 'zod'
 import { first } from './db.mjs'
 import { getSession, setSession, token } from './auth.mjs'
+import { termsVersion } from './policies.mjs'
+import { playerHomepage } from './http.mjs'
 
 const cookie='slotin_google_flow'
 const identitySchema=z.object({
@@ -12,7 +14,7 @@ const identitySchema=z.object({
   nonce:z.string()
 })
 
-export function googleSignIn(db,{ origin,secure }) {
+export function googleSignIn(db,{ origin,secure,emailService }) {
   const {GOOGLE_CLIENT_ID:clientId,GOOGLE_CLIENT_SECRET:clientSecret}=process.env
   if (!clientId||!clientSecret||!origin) return null
   const callback=new URL('/api/auth/google/callback',origin).href
@@ -26,7 +28,8 @@ export function googleSignIn(db,{ origin,secure }) {
       const state=token()
       const nonce=token()
       const {codeVerifier,codeChallenge}=await client.generateCodeVerifierAsync()
-      res.cookie(cookie,[state,nonce,codeVerifier,user?.id??''].join('.'),{...cookieOptions,maxAge:600000})
+      const accepted=req.query.terms===termsVersion?termsVersion:''
+      res.cookie(cookie,[state,nonce,codeVerifier,user?.id??'',accepted].join('.'),{...cookieOptions,maxAge:600000})
       res.redirect(client.generateAuthUrl({
         scope:['openid','email','profile'],state,nonce,code_challenge:codeChallenge,code_challenge_method:'S256',
         prompt:'select_account'
@@ -34,9 +37,9 @@ export function googleSignIn(db,{ origin,secure }) {
     },
     async finish(req,res) {
       const item=req.headers.cookie?.split(';').map(part=>part.trim()).find(part=>part.startsWith(cookie+'='))
-      const [state,nonce,verifier,linkId]=item?.slice(cookie.length+1).split('.')??[]
+      const [state,nonce,verifier,linkId,accepted]=item?.slice(cookie.length+1).split('.')??[]
       res.clearCookie(cookie,cookieOptions)
-      const base=linkId?'/settings':'/login'
+      const base=linkId?'/settings/account':'/login'
       const redirect=(result)=>res.redirect(base+'?google='+result)
       if (!state||req.query.state!==state||typeof req.query.code!=='string'||req.query.code.length>2048) return redirect('interrupted')
       let identity
@@ -57,7 +60,7 @@ export function googleSignIn(db,{ origin,secure }) {
       let account
       try {
         account=await db.transaction(async tx=>{
-          const existing=await first(tx,`SELECT p.id,p.onboarded,p.suspended,r.role FROM oauth_identities i
+          const existing=await first(tx,`SELECT p.id,p.onboarded,p.suspended,p.deactivated_at,r.role FROM oauth_identities i
             JOIN profiles p ON p.id=i.user_id JOIN user_roles r ON r.user_id=p.id
             WHERE i.provider='google' AND i.subject=$1`,[identity.sub])
           if (existing) return linkId&&existing.id!==linkId?null:existing
@@ -66,22 +69,27 @@ export function googleSignIn(db,{ origin,secure }) {
               VALUES('google',$1,$2) ON CONFLICT DO NOTHING RETURNING user_id`,[identity.sub,linkId])
             return linked?requester:null
           }
-          const profile=await first(tx,`INSERT INTO profiles(name,full_name,email,verified)
-            VALUES($1,$1,$2,true) ON CONFLICT(email) DO NOTHING RETURNING id,onboarded,suspended`,[name,address])
+          if (await first(tx,'SELECT id FROM profiles WHERE email=$1',[address])) return null
+          if (accepted!==termsVersion) return {needsTerms:true}
+          const profile=await first(tx,`INSERT INTO profiles(name,full_name,email,verified,terms_version,legal_acknowledged_at,public_profile)
+            VALUES($1,$1,$2,true,$3,now(),false) ON CONFLICT(email) DO NOTHING RETURNING id,onboarded,suspended`,[name,address,termsVersion])
           if (!profile) return null
           await tx.query('INSERT INTO user_roles(user_id) VALUES($1)',[profile.id])
           await tx.query("INSERT INTO oauth_identities(provider,subject,user_id) VALUES('google',$1,$2)",[identity.sub,profile.id])
+          await emailService?.queue(tx,profile.id,'welcome','account_created')
           return {...profile,role:'user'}
         })
       } catch (error) {
         if (error.code==='23505') return redirect('account_exists')
         throw error
       }
+      if (account?.needsTerms) return res.redirect('/register?google=terms_required')
       if (!account||account.role!=='user') return redirect('account_exists')
       if (account.suspended) return res.redirect('/account-restricted')
       if (linkId) return redirect('linked')
-      await setSession(db,res,account.id,false,false,secure)
-      res.redirect(account.onboarded?'/home':'/onboarding')
+      if (account.deactivated_at) return redirect('account_deactivated')
+      await setSession(db,res,account.id,false,false,secure,req,emailService)
+      res.redirect(account.onboarded?await playerHomepage(db,account.id):'/onboarding')
     }
   }
 }
