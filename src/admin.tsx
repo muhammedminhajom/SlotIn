@@ -1,10 +1,12 @@
 import { ThemeToggle } from './theme'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link, NavLink, Navigate, useNavigate, useParams } from 'react-router-dom'
+import { Link, NavLink, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Activity, BarChart3, Bell, CalendarDays, Flag, LayoutDashboard, LogOut, MapPin, Megaphone, Plus, Search, Settings2, Shapes, ShieldCheck, Users, UsersRound } from 'lucide-react'
 import { AuthPage } from './account'
 import { AdminSupport, useSupportCount } from './admin-support'
 import { VenueLocationFields } from './venue-editor'
+import { AdminVenueRequests } from './venue-requests'
+import { venueRate } from './model'
 import { AdminMatchDetail, ListingForm, UserDetails } from './admin-records'
 import { api, useData, useStore } from './state'
 import { dateText, dayKey, money, timeKey, timeText, type City, type Match, type Pool, type Sport, type Venue } from './model'
@@ -49,6 +51,9 @@ function Admin() {
  const {admin,refreshSession,notify,refresh}=useStore()
  const {data:access,error:accessError}=useData<string[]>('/admin/access')
  const unreadSupport=useSupportCount(Boolean(access?.includes('support')))
+ const {data:venueNotices}=useData<{count:number}>(access?.includes('venues')?'/admin/venue-requests/notices':null)
+ const [params,setParams]=useSearchParams()
+ const venueTab=params.get('review')?'open':params.get('section')??'active'
  const [range,setRange]=useState<{from:string;to:string}>({from:'',to:''})
  const [rangeError,setRangeError]=useState('')
  const filteredArea=area==='dashboard'||area==='analytics'
@@ -73,7 +78,7 @@ function Admin() {
   finally{saving.current=false}
  }
  const matchesQuery=(...values:(string|null|undefined)[])=>values.join(' ').toLowerCase().includes(query.trim().toLowerCase())
- return <div className="admin-layout"><aside className="admin-sidebar"><Brand admin/><nav aria-label="Admin navigation">{pages.filter(page=>access?.includes(page[0])).map(([id,label,Icon])=><NavLink key={id} to={'/admin/'+id}><Icon size={19}/>{label}{id==='support'&&unreadSupport>0&&<span className="badge neutral" aria-label={unreadSupport+' unread enquiries'}>{unreadSupport}</span>}</NavLink>)}</nav><div className="admin-side-footer"><strong>SlotIn Operations</strong><Link className="text-link" to="/">Player website <span aria-hidden="true">↗</span></Link><button className="text-link" onClick={()=>void logout()}><LogOut size={16}/> Log out</button></div></aside>
+ return <div className="admin-layout"><aside className="admin-sidebar"><Brand admin/><nav aria-label="Admin navigation">{pages.filter(page=>access?.includes(page[0])).map(([id,label,Icon])=><NavLink key={id} to={'/admin/'+id}><Icon size={19}/>{label}{id==='venues'&&venueNotices!=null&&venueNotices.count>0&&<span className="badge neutral" aria-label={venueNotices.count+' pending venue requests'}>{venueNotices.count}</span>}{id==='support'&&unreadSupport>0&&<span className="badge neutral" aria-label={unreadSupport+' unread enquiries'}>{unreadSupport}</span>}</NavLink>)}</nav><div className="admin-side-footer"><strong>SlotIn Operations</strong><Link className="text-link" to="/">Player website <span aria-hidden="true">↗</span></Link><button className="text-link" onClick={()=>void logout()}><LogOut size={16}/> Log out</button></div></aside>
   <main className="admin-content"><div className="admin-top"><Header title={page?.[1]??'Admin'} description={page?.[3]}/><div className="button-row"><ThemeToggle compact label="Admin header theme"/>{!['dashboard','analytics'].includes(area)&&<label className="search-field"><Search size={18}/><input aria-label="Search admin records" type="search" placeholder="Search records…" value={query} onChange={e=>setQuery(e.target.value)}/></label>}<Link to="/admin/reports" className="icon-button ring-button" aria-label="Review reports"><Bell size={18}/></Link><Avatar name={admin?.name??'Admin'} src={admin?.avatar}/></div></div>
   {filteredArea&&access?.includes(area)&&<form className="surface venue-filter" onSubmit={event=>{
    event.preventDefault();const next=read(event.currentTarget)
@@ -102,7 +107,16 @@ function Admin() {
       reload();void refresh();notify('Match updated');setModal(null)
      }}/>})}>{match.status==='pending'?'Review':'Details'}</button>
     ])}/></>}
-   {area==='venues'&&<AdminVenues items={(data as Venue[]).filter(v=>matchesQuery(v.name,v.locality,v.city_name))} show={setModal} save={save}/>}
+   {area==='venues'&&<>
+    <div className="tabs" role="group" aria-label="Venue management">
+     {[['active','Active Venues'],['inactive','Inactive Venues'],['open','Pending Requests'],['approved','Approved Requests'],['rejected','Rejected Requests']].map(([value,label])=>
+      <button key={value} className={venueTab===value?'active':''} aria-pressed={venueTab===value} onClick={()=>setParams(value==='active'?{}:{section:value})}>
+       {label}{value==='open'&&venueNotices?.count?' ('+venueNotices.count+')':''}
+      </button>)}
+    </div>
+    {venueTab==='open'||venueTab==='approved'||venueTab==='rejected'?<AdminVenueRequests tab={venueTab} query={query}/>:
+     <AdminVenues items={(data as Venue[]).filter(v=>v.active===(venueTab!=='inactive')&&matchesQuery(v.name,v.locality,v.city_name))} show={setModal} save={save}/>}
+   </>}
    {area==='categories'&&<AdminCategories items={(data as Sport[]).filter(v=>matchesQuery(v.name))} show={setModal} save={save}/>}
    {area==='newcomer-pools'&&<AdminPools items={(data as Pool[]).filter(p=>matchesQuery(p.name,p.locality,p.sport_name))} show={setModal} save={save}/>}
    {area==='reports'&&<Table headings={['Category','Reported by','Received','Status','Actions']} rows={(data as Report[]).filter(r=>matchesQuery(r.category,r.description,r.reporter,r.status)).map(report=>[report.id,report.category,report.reporter??'Former player',dateText(report.created_at),<span className="badge neutral">{report.status}</span>,<button className="btn btn-soft btn-small" onClick={()=>setModal({title:report.category,body:<form className="form-stack" onSubmit={e=>{e.preventDefault();void save({id:report.id,...read(e.currentTarget)})}}><p>{report.description}</p>{report.target&&<code>{report.target}</code>}{report.has_evidence&&<a className="text-link" href={'/api/admin/reports/'+report.id+'/evidence'}>Download supporting screenshot</a>}<label>Status<select name="status" defaultValue={report.status}>{['open','reviewing','resolved','dismissed'].map(s=><option key={s}>{s}</option>)}</select></label><label>Message for reporter<textarea name="note" maxLength={1000} defaultValue={report.note}/></label><button className="btn btn-primary">Save review</button></form>})}>Review report</button>])}/>}
@@ -186,13 +200,13 @@ function AdminVenues({items,show,save}:{items:Venue[];show:Show;save:Save}) {
     id:venue?.id??makeId(v.name),name:v.name,city_id:v.city_id,locality:v.locality,address:v.address,
     description:v.description,latitude:v.latitude?+v.latitude:null,longitude:v.longitude?+v.longitude:null,
     google_place_id:v.google_place_id.trim()||null,google_location_selected:v.google_location_source==='selected',google_location_cached:v.google_location_source==='cached',
-    rate:+v.rate,opening:v.opening,closing:v.closing,amenities:v.amenities,active:v.active==='on',
+    rate:v.rate===''?null:+v.rate,opening:v.opening||null,closing:v.closing||null,amenities:v.amenities,active:v.active==='on',
     sports:form.getAll('sports'),images:[...split(v.images),...(image?[image]:[])]
    })
   }}>
    <VenueLocationFields venue={venue} cities={catalog?.cities??[]}/>
    <label>Description<textarea name="description" defaultValue={venue?.description} maxLength={1400}/></label>
-   <div className="form-grid">{textInput('Hourly rate (?)','rate',String(venue?.rate??0),'number')}{textInput('Opening','opening',venue?.opening??'06:00','time')}{textInput('Closing','closing',venue?.closing??'22:00','time')}
+   <div className="form-grid">{textInput('Hourly rate (₹)','rate',venue?.rate==null?'':String(venue.rate),'number',false)}{textInput('Opening','opening',venue?.opening??'','time',false)}{textInput('Closing','closing',venue?.closing??'','time',false)}
    </div>
    {textInput('Amenities','amenities',venue?.amenities,'text',false)}{textInput('Image URLs, comma separated','images',venue?.images.join(', '),'text',false)}
    <fieldset><legend>Sports</legend>{catalog?.sports.map(item=><label className="check" key={item.id}><input type="checkbox" name="sports" value={item.id} defaultChecked={venue?.sports.includes(item.id)}/>{item.name}</label>)}</fieldset>
@@ -200,7 +214,7 @@ function AdminVenues({items,show,save}:{items:Venue[];show:Show;save:Save}) {
   </ListingForm>})
  }
  return <><div className="results-bar"><div className="tabs"><button className={grid?'active':''} onClick={()=>setGrid(true)}>Grid</button><button className={!grid?'active':''} onClick={()=>setGrid(false)}>Table</button></div><button className="btn btn-primary" onClick={()=>edit()}><Plus size={18}/> Add Venue</button></div>
-  {grid?items.length?<div className="card-grid">{items.map(v=><article className="listing-card" key={v.id}><div className="listing-photo"><img alt="" src={v.images[0]||'/media/football.webp'}/></div><div className="listing-body"><h3>{v.name}</h3><p>{v.locality}, {v.city_name}</p><p>{money(v.rate)} / hour · {v.active?'Active':'Inactive'}</p><button className="btn btn-soft" onClick={()=>edit(v)}>Edit venue</button></div></article>)}</div>:<Empty title="No venues found"/>:<Table headings={['Venue','City','Rate','Status','Actions']} rows={items.map(v=>[v.id,v.name,v.city_name,money(v.rate),v.active?'Active':'Inactive',<button className="btn btn-soft btn-small" onClick={()=>edit(v)}>Edit</button>])}/>}</>
+  {grid?items.length?<div className="card-grid">{items.map(v=><article className="listing-card" key={v.id}><div className="listing-photo"><img alt="" src={v.images[0]||'/media/football.webp'}/></div><div className="listing-body"><h3>{v.name}</h3><p>{v.locality}, {v.city_name}</p><p>{venueRate(v)} · {v.active?'Active':'Inactive'}</p><button className="btn btn-soft" onClick={()=>edit(v)}>Edit venue</button></div></article>)}</div>:<Empty title="No venues found"/>:<Table headings={['Venue','City','Rate','Status','Actions']} rows={items.map(v=>[v.id,v.name,v.city_name,venueRate(v),v.active?'Active':'Inactive',<button className="btn btn-soft btn-small" onClick={()=>edit(v)}>Edit</button>])}/>}</>
 }
 function AdminCategories({items,show,save}:{items:Sport[];show:Show;save:Save}) {
  function edit(item?:Sport){

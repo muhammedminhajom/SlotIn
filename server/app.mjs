@@ -13,6 +13,7 @@ import { adminSupportRoutes, contactRoutes } from './support.mjs'
 import { supportEmail } from './email.mjs'
 import { settingsRoutes } from './settings.mjs'
 import { deliverAfter, notificationEnabled, notificationPolicy } from './settings-policy.mjs'
+import { adminVenueRequestRoutes, venueRequestRoutes } from './venue-requests.mjs'
 
 export function createApp(db,options={}) {
   const app=express()
@@ -58,8 +59,9 @@ export function createApp(db,options={}) {
   app.use('/api/contact',contactRoutes(db))
   app.use('/api/settings',settingsRoutes(db,options))
   app.use('/api/admin/support',adminSupportRoutes(db))
+  app.use('/api/admin/venue-requests',adminVenueRequestRoutes(db,options.venuePlaces,options.emailService))
   app.use('/api/admin',adminRoutes(db,options))
-  app.use('/api',playerRoutes(db,options),matchRoutes(db,options))
+  app.use('/api',venueRequestRoutes(db,options.venuePlaces),playerRoutes(db,options),matchRoutes(db,options))
   app.get('/api/platform',async (_req,res)=>{
     res.json({support:await supportEmail(db)})
   })
@@ -74,7 +76,7 @@ export function createApp(db,options={}) {
     if (['23503','23514','22P02'].includes(error.code)) return res.status(400).json({error:'One or more selections are invalid.'})
     if (error.type==='entity.parse.failed') return res.status(400).json({error:'Send a valid JSON request.'})
     if (error.type==='entity.too.large') return res.status(413).json({error:'The submitted data is too large.'})
-    if (error.status && error.status<500) return res.status(error.status).json({error:error.message,...(error.reason?{code:error.reason}:{})})
+    if (error.status && (error.status<500||[502,503].includes(error.status))) return res.status(error.status).json({error:error.message,...(error.reason?{code:error.reason}:{})})
     console.error('SlotIn request failed.',{code:error.code})
     res.status(500).json({error:'SlotIn could not complete that request. Try again.'})
   })

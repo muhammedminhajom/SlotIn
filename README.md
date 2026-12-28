@@ -117,10 +117,29 @@ The built-in image generation tool produced the two new project assets. Product 
 SlotIn uses the supplied SVG for navigation and the favicon and the supplied PNG for the full brand, Apple touch icon, social previews and email logo. The site uses `APP_ORIGIN` for the absolute social image URL. Deploy the built assets, then paste the updated [confirmation](supabase/email-templates/confirm-signup.html) and [reset](supabase/email-templates/reset-password.html) HTML into Supabase to update auth email branding. Keep the existing Site URL and SMTP configuration.
 
 1. In Google Cloud, attach billing and enable **Maps JavaScript API** and **Places API (New)**. Create a separate browser API key and put it in `VITE_GOOGLE_MAPS_API_KEY` before building or starting Vite. Apply **Websites** application restrictions for the exact production and development origins you will use, and API restrictions for those two APIs only. Browser keys are visible to the browser, so restrict the key in Google Cloud before deploying. For production, create a JavaScript map ID, set `VITE_GOOGLE_MAPS_MAP_ID`, and rebuild. Use a custom map ID for hosted interactive map styling. [Load the Maps JavaScript API](https://developers.google.com/maps/documentation/javascript/load-maps-js-api), [advanced markers](https://developers.google.com/maps/documentation/javascript/advanced-markers/add-marker), [Places Autocomplete](https://developers.google.com/maps/documentation/javascript/place-autocomplete-new).
-2. `GOOGLE_MAPS_API_KEY` is the private key reserved for server-side Google APIs. This implementation uses the browser SDK for maps and autocomplete. If you later use the private key for server-side requests, restrict it to your server egress IP addresses and the specific APIs you call. Standard Google Maps direction links work without credentials. [Google Maps API security](https://developers.google.com/maps/api-security-best-practices), [Maps URLs](https://developers.google.com/maps/documentation/urls/get-started).
+2. `GOOGLE_MAPS_API_KEY` enables player venue search and Place ID validation on the server. Use a separate private key restricted to Places API (New) and the hosting service’s outbound IP ranges. Standard Google Maps direction links work without credentials. [Google Maps API security](https://developers.google.com/maps/api-security-best-practices), [Maps URLs](https://developers.google.com/maps/documentation/urls/get-started).
 3. In **Admin → Venues**, enter coordinates from the venue or use Places and verify the suggested listing information against the venue’s own records. Click or drag the map pin to adjust the location. Migration `006_venue_places.sql` adds the Place ID and a timestamp for temporary Google coordinates. Those coordinates expire after 29 days and the app clears them. At that point the listing still has an address, directions and its Place ID. Select the place again or enter independent venue coordinates to restore the pin. Existing manual coordinates are retained. [Google Maps Platform service terms](https://cloud.google.com/maps-platform/terms/maps-service-terms).
 
 Users can switch between venue lists and maps, filter by city, sport or address, and request location explicitly. Distance is straight-line distance calculated in the browser. Venues without stored coordinates remain searchable with address-based directions. Maps load on demand, and directions remain available after a key, permission, network or quota failure.
+
+## Venue requests and match drafts
+
+In **Host a Match → Location**, search listed venues by name or address, choose one from the map, or search Google Maps using the selected sport, city and locality. If the venue is unlisted, enter its public details to send it for review and save the match draft. Manual entry works when Google Maps is unavailable. Google results are displayed on demand. The request stores the Place ID and the independently supplied venue information.
+
+Review requests in **Admin → Venues → Pending Requests** using the existing Super Admin account. Approval makes the venue available immediately. If there is already a matching active listing, the approval links to it once it supports all requested sports. For an inactive match by name, address or Place ID, review and reactivate the existing listing through **Inactive Venues** before approving the request. Players can see status and feedback, resubmit changes, and resume their match from **My Matches → My Venue Requests**. Resumed matches go through the existing match review.
+
+[Migration 009](migrations/009_venue_requests.sql) adds venue requests, supported sports, and private match drafts, plus duplicate protection. It runs at startup or through the existing database setup command. Existing hourly rates and hours are preserved. New listings can leave them unconfirmed. See [Production deployment](PRODUCTION.md#venue-request-release) for staging and release.
+
+| API | Purpose |
+| --- | --- |
+| `GET /api/venue-search` | Search Google Maps and match current venue listings by Place ID |
+| `GET /api/venue-requests`, `POST /api/venue-requests` | List own requests and drafts, or submit a venue and save the match draft together |
+| `PUT /api/venue-requests/:id` | Resubmit a request after changes were requested |
+| `GET /api/venue-match-drafts/:id` | Load an owned match draft |
+| `GET /api/admin/venue-requests`, `GET /api/admin/venue-requests/notices` | Load the review queue and pending notification count |
+| `PATCH /api/admin/venue-requests/:id` | Edit, approve, reject, or request changes |
+
+The existing match submission endpoints also accept `draft_id` and consume the owned draft in the same transaction as the match submission. Review outcomes appear in SlotIn. Mailercloud delivery uses the existing background outbox when application email is supported.
 
 ## Color theme
 

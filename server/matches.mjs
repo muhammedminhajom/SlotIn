@@ -139,9 +139,12 @@ export function matchRoutes(db,{emailService}={}) {
   function save(edit) {
     return async (req,res)=>{
       const {host_playing,...input}=inputMatch.parse(req.body)
+      const draftId=z.uuid().optional().parse(req.body.draft_id)
       const id=edit?key.parse(req.params.id):randomUUID()
       if (input.existing+Number(Boolean(host_playing))>input.capacity) fail(400,'Confirmed player count exceeds the total.')
       await db.transaction(async tx=>{
+        if (draftId&&!await first(tx,`SELECT 1 FROM venue_match_drafts WHERE id=$1 AND owner_id=$2
+          AND edit_match_id IS NOT DISTINCT FROM $3 FOR UPDATE`,[draftId,req.user.id,edit?id:null])) fail(404,'Match draft not found.')
         await validateMatch(tx,input)
         const columns=Object.keys(input)
         if (edit) {
@@ -160,6 +163,7 @@ export function matchRoutes(db,{emailService}={}) {
         }
         if (host_playing!==undefined) await setParticipation(tx,id,req.user.id,host_playing)
         await notify(tx,req.user.id,edit?'Match changes saved':'Match submitted',edit?'Check your approval status in My Matches.':'Your match is pending admin approval.','/matches/'+id)
+        if (draftId) await tx.query('DELETE FROM venue_match_drafts WHERE id=$1',[draftId])
       })
       res.status(edit?200:201).json({id})
     }

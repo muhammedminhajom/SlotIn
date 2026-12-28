@@ -18,7 +18,7 @@ Use a paid Render Node Web Service, or an equivalent always-on service with Expr
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_NAME`, `SUPPORT_EMAIL` | Relay host and port 587 with STARTTLS, sender name SlotIn, and support inbox `supportstolin@gmail.com`. |
 | `VITE_GOOGLE_MAPS_API_KEY`, `VITE_GOOGLE_MAPS_MAP_ID` | Website-restricted public browser key and map ID. Set before building. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional Google OAuth pair. Authorize the exact HTTPS `/api/auth/google/callback` URL. |
-| `GOOGLE_MAPS_API_KEY` | Optional private key for future server-side Google Maps calls. Current maps use the browser key. |
+| `GOOGLE_MAPS_API_KEY` | Optional private Places API (New) key for venue search and Place ID validation. Restrict it to the Places API and the service’s outbound IP ranges. |
 
 Keep application secrets in the hosting secret store. The build scans its public outputs for configured private values and retired sign-in shortcuts. API requests use the same origin. The two public email font files allow cross-origin loading by mail previews and webmail.
 
@@ -28,7 +28,7 @@ The current local configuration uses the same value for the public and private M
 
 1. Use a direct PostgreSQL connection or the Supabase Session pooler. Keep the `slotin` schema out of the Supabase Data API. The backend role needs to own its schema objects and have permission to apply migrations, create indexes and triggers, and maintain a persistent listener. Use a dedicated role with access limited to the application database and schema. [Supabase PostgreSQL connections](https://supabase.com/docs/guides/database/connecting-to-postgres).
 2. Run `npm run db:check` against the intended target. The command uses a read-only transaction and reports TLS, migrations, permissions, legacy fixture markers and administrator readiness. A fresh database reports pending migrations. Check the target and restore a backup into a separate database before applying changes to existing data. Keep backups encrypted and review retention and restore access. [Supabase backup and restore](https://supabase.com/docs/guides/platform/backups).
-3. Run `npm run db:seed` against the confirmed target. It applies migrations and inserts reference data where missing. Startup also applies pending migrations. This release adds no SQL migration. Rehearse migrations 001–008 where the target is older. Rerun `npm run db:check` after migrations and administrator verification.
+3. Run `npm run db:seed` against the confirmed target. It applies migrations and inserts reference data where missing. Startup also applies pending migrations. Rehearse [migration 009](migrations/009_venue_requests.sql) against a staging copy of the target. Rerun `npm run db:check` after migrations and administrator verification.
 4. Use the existing verified staff account. If the target has no super administrator, set a dedicated `ADMIN_EMAIL` and unique `ADMIN_PASSWORD` of 16–128 characters in a one-time command environment. Run `npm run db:provision-admin`, then remove both temporary variables from that environment. Request a verification email at `/verify-email`, confirm it, and sign in at `/admin/login`. The command preserves existing administrators and rejects an email that belongs to an existing account. Startup never provisions accounts.
 
 ## Live service checks
@@ -38,6 +38,33 @@ The current local configuration uses the same value for the public and private M
 - For Maps, enable Maps JavaScript API and Places API (New), supply the browser-restricted key and map ID at build time, and check light and dark maps, marker interaction and venue autocomplete on the exact staging and eventual production origins. Exercise optional Google sign-in with the configured callback. [Google Maps launch checklist](https://developers.google.com/maps/prelaunch-checklist).
 - Run `npm test`, `npm run test:browser`, and `npm audit --omit=dev --audit-level=high`. Check HTTPS redirects, secure cookies, admin authorization, `/healthz`, `/robots.txt`, `/sitemap.xml`, public canonical URLs, private-page `noindex`, and a real HTTP 404. Run a restart and verify settings, sessions and stored data.
 - Obtain owner approval of the Privacy Policy, Terms, retention and child-account procedures before public launch. The legal pages still carry their draft status.
+
+## Venue request release
+
+1. Configure the existing Maps variables in staging. The browser key and map ID are build inputs. The server key enables Text Search (New) and ID-only Place Details (New). Set Google Cloud quotas appropriate for the expected traffic and verify that the server key works from Render. [Google Maps usage and billing](https://developers.google.com/maps/documentation/places/web-service/usage-and-billing).
+2. Point the PowerShell session’s `DATABASE_URL` at the staging Supabase direct connection or Session pooler through your secret store before running database commands. The first read-only check can report a pending migration and exit nonzero.
+
+   ```powershell
+   npm.cmd ci --include=dev
+   npm.cmd test
+   npm.cmd run test:browser
+   npm.cmd run build
+   npm.cmd run db:check
+   npm.cmd run db:seed
+   npm.cmd run db:check
+   ```
+
+3. On staging, submit a request from an empty venue selection. Exercise manual entry and a real Google Maps lookup. Confirm the request is absent from public venues, approve it with the existing Super Admin account, then resume and submit the saved match as the requester. Verify rejection and change-request feedback in My Venue Requests.
+4. After release approval, deploy the tested commit from the linked repository. The existing Render start command `npm start` applies migration 009 against the configured database. Use the Render dashboard or the authenticated Render CLI. [Render deploy commands](https://render.com/docs/cli-reference#deploys).
+
+   ```powershell
+   $slotinRenderService = Read-Host 'SlotIn Render service ID'
+   $slotinReleaseCommit = Read-Host 'Tested commit SHA from the linked repository'
+   render deploys create $slotinRenderService --commit $slotinReleaseCommit --wait
+   Invoke-RestMethod 'https://slotin.onrender.com/healthz'
+   ```
+
+Venue review works with in-app notifications on Render free web services. Render blocks their direct SMTP relay traffic. Venue emails are queued when the existing email service is configured, and delivery can be verified on an SMTP-capable host. [Render outbound connection limits](https://render.com/docs/outbound-connections).
 
 ## Legacy fixture inventory
 

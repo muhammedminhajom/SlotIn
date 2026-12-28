@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { first, rows } from './db.mjs'
 import { alertPlayers, fail, key, level, media, notify, picture, requireUser, text, uuid } from './http.mjs'
 import { matchSelect, poolSelect, venueSelect } from './player.mjs'
+import { lockVenueCatalog } from './venue-requests.mjs'
 import { inputMatch, notifyWaitlist, setParticipation, validateCapacity, validateMatch, waiting } from './matches.mjs'
 import { storeListingImage } from './media.mjs'
 import { adminMetrics } from './metrics.mjs'
@@ -174,12 +175,13 @@ export function adminRoutes(db,{emailService}={}) {
         target=input.id
       }
       if (area==='venues') {
-        const input=z.object({id:key,name:text(100,2),city_id:key,locality:text(100,2),address:text(300,4),rate:z.number().int().min(0).max(100000),
+        const input=z.object({id:key,name:text(100,2),city_id:key,locality:text(100,2),address:text(300,4),rate:z.number().int().min(0).max(100000).nullable(),
           description:text(1400).default(''),latitude:z.number().min(-90).max(90).nullable().default(null),longitude:z.number().min(-180).max(180).nullable().default(null),
           google_place_id:z.string().regex(/^[A-Za-z0-9_-]{1,512}$/).nullable().optional(),google_location_selected:z.boolean().default(false),google_location_cached:z.boolean().default(false),
-          opening:time,closing:time,amenities:text(600),active:z.boolean(),sports:z.array(key).min(1).max(40),images:z.array(listingImage).max(8)}).parse(req.body)
+          opening:time.nullable(),closing:time.nullable(),amenities:text(600),active:z.boolean(),sports:z.array(key).min(1).max(40),images:z.array(listingImage).max(8)}).parse(req.body)
         if ((input.latitude===null)!==(input.longitude===null)) fail(400,'Enter both latitude and longitude.')
-        if (input.opening>=input.closing) fail(400,'Closing time must be after opening time.')
+        if ((input.opening===null)!==(input.closing===null)||input.opening&&input.closing&&input.opening>=input.closing) fail(400,'Enter both hours with closing after opening.')
+        await lockVenueCatalog(tx)
         const old=await first(tx,'SELECT * FROM venues WHERE id=$1 FOR UPDATE',[input.id])
         const placeId=input.google_place_id===undefined?old?.google_place_id??null:input.google_place_id
         if (input.google_location_selected && (!placeId||input.latitude===null)) fail(400,'Select a Google place with valid coordinates.')

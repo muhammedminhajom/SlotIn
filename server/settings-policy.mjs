@@ -16,11 +16,12 @@ const categories={
   announcement:'announcements', pool_joined:'pool_joined', pool_assigned:'pool_assigned',
   match_edited:'match_rescheduled', venue_updated:'venue_changed'
 }
-const essential=new Set(['account_warning','welcome','admin_test'])
+const essential=new Set(['account_warning','welcome','admin_test','venue_request_review'])
 const security=new Set(['new_device','password_changed','email_changed'])
 
 export function notificationEnabled(preferences,channel,kind,minutes) {
   if (!preferences) return false
+  if (channel==='app'&&kind==='venue_request_update') return true
   if (essential.has(kind)) return true
   const category=categories[kind]??kind
   if (security.has(kind)) return preferences[category]
@@ -47,7 +48,7 @@ export function quietUntil(preferences, now=new Date()) {
 }
 
 export function deliverAfter(preferences,kind,now) {
-  return essential.has(kind)||security.has(kind)?null:quietUntil(preferences,now)
+  return essential.has(kind)||security.has(kind)||kind==='venue_request_update'?null:quietUntil(preferences,now)
 }
 
 export const identityVisible=(profile,settings,member=false)=>`NOT ${profile}.suspended AND ${profile}.deactivated_at IS NULL AND

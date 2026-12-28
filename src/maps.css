@@ -11,3 +11,6 @@
 .venue-map-popup>div:only-child { grid-column:1/-1; }
 gmp-place-autocomplete { width:100%; color-scheme:inherit; }
 @media(max-width:560px) { .venue-map-popup { grid-template-columns:1fr; } .venue-map-popup>img { max-width:160px; } }
+.venue-google-results,.venue-request-card{overflow-wrap:anywhere}
+.venue-place-result{width:100%;display:grid;text-align:left;justify-items:start;white-space:normal}
+.venue-google-results [aria-pressed="true"]{border-color:currentColor}

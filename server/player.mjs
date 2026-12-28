@@ -9,7 +9,7 @@ import { avatarVisible, identityVisible, notificationEnabled, notificationPolicy
 
 const venueCoordinates = `CASE WHEN v.google_coordinates_expires_at IS NULL OR v.google_coordinates_expires_at>now() THEN v.latitude END AS latitude,
   CASE WHEN v.google_coordinates_expires_at IS NULL OR v.google_coordinates_expires_at>now() THEN v.longitude END AS longitude,v.google_place_id`
-export const venueSelect = `SELECT v.id,v.name,v.city_id,v.locality,v.address,v.rate,v.opening,v.closing,v.amenities,v.active,
+export const venueSelect = `SELECT v.id,v.name,v.city_id,v.locality,v.address,v.rate,v.opening,v.closing,v.amenities,v.active,v.website,v.google_place_id,
   v.created_at,v.updated_at,v.description,v.google_coordinates_expires_at,${venueCoordinates},c.name AS city_name,
   ARRAY(SELECT sport_id FROM venue_sports WHERE venue_id=v.id ORDER BY sport_id) AS sports,
   ARRAY(SELECT url FROM venue_images WHERE venue_id=v.id ORDER BY position) AS images FROM venues v JOIN cities c ON c.id=v.city_id`

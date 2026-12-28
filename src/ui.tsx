@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Activity, ArrowRight, ArrowUpRight, Bookmark, CalendarDays, Check, ChevronRight, Dribbble, Footprints, Heart, Icon, MapPin, Search, Sparkles, Timer, Users, Volleyball, X, type IconNode } from 'lucide-react'
-import { belongs, dateText, money, slots, status, timeKey, timeRange, type Match, type Sport, type Venue } from './model'
+import { belongs, dateText, money, slots, status, timeKey, timeRange, venueHours, venueOpen, venueRate, type Match, type Sport, type Venue } from './model'
 import { api, useStore } from './state'
 import { mapsUrl, type Coordinates } from './maps-sdk'
 
@@ -106,11 +106,11 @@ export function MatchCard({match}:{match:Match}) {
 export function VenueCard({venue,distance}:{venue:Venue;distance?:number}) {
  const {catalog}=useStore()
  const time=timeKey(new Date().toISOString())
- const open=venue.opening<=time&&venue.closing>time
- return <article className="listing-card"><div className="listing-photo"><Link to={'/venues/'+venue.id} aria-label={venue.name}><img src={venue.images[0]||'/media/football.webp'} alt="" loading="lazy"/></Link><span className={'badge '+(open?'good':'neutral')}><i/>{open?'Open now':'Closed now'}</span><SaveButton id={venue.id} venue/></div>
-  <div className="listing-body"><h3><Link to={'/venues/'+venue.id}>{venue.name}</Link></h3><div className="listing-meta"><span><MapPin size={16}/>{venue.locality}, {venue.city_name}</span><span><Timer size={16}/>{venue.opening}–{venue.closing}</span></div><div className="chips">{venue.sports.map(id=>catalog?.sports.find(s=>s.id===id)).filter(Boolean).map(s=><span key={s!.id} className="tag">{s!.name}</span>)}</div>
+ const open=venueOpen(venue,time)
+ return <article className="listing-card"><div className="listing-photo"><Link to={'/venues/'+venue.id} aria-label={venue.name}><img src={venue.images[0]||'/media/football.webp'} alt="" loading="lazy"/></Link><span className={'badge '+(open?'good':'neutral')}><i/>{!venue.opening?'Hours unconfirmed':open?'Open now':'Closed now'}</span><SaveButton id={venue.id} venue/></div>
+  <div className="listing-body"><h3><Link to={'/venues/'+venue.id}>{venue.name}</Link></h3><div className="listing-meta"><span><MapPin size={16}/>{venue.locality}, {venue.city_name}</span><span><Timer size={16}/>{venueHours(venue)}</span></div><div className="chips">{venue.sports.map(id=>catalog?.sports.find(s=>s.id===id)).filter(Boolean).map(s=><span key={s!.id} className="tag">{s!.name}</span>)}</div>
    {distance!==undefined&&<p>{distance.toFixed(1)} km away</p>}
-   <div className="listing-foot"><div><strong>{money(venue.rate)}</strong>{venue.rate>0&&<small> / hour</small>}</div><Link className="btn btn-soft btn-small" to={'/venues/'+venue.id}>View details <ChevronRight size={15}/></Link></div>
+   <div className="listing-foot"><div><strong>{venueRate(venue)}</strong></div><Link className="btn btn-soft btn-small" to={'/venues/'+venue.id}>View details <ChevronRight size={15}/></Link></div>
   </div></article>
 }
 export function Directions({address,location={}}:{address:string;location?:Coordinates}) {

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, CalendarDays, Clock, Flag, MapPin, Search, Users } from 'lucide-react'
 import { useData, useStore } from './state'
-import { belongs, dateText, isUpcoming, money, slots, timeKey, timeText, type Pool, type Profile } from './model'
+import { belongs, dateText, isUpcoming, slots, venueHours, venueOpen, venueRate, timeKey, timeText, type Pool, type Profile } from './model'
 import { Empty, ErrorBox, Header, MatchCard, SaveButton, SectionHead, Skeleton, SlotBar, VenueCard, useAction } from './ui'
 import { VenueMap, VenueLocation, nearbyMatches, useLocationPoint } from './maps'
 import { cityCenters, coordinates, distanceKm } from './maps-sdk'
@@ -22,7 +22,7 @@ export function Venues() {
  const time=timeKey(new Date().toISOString())
  const venues=catalog?.venues.filter(v=>
   (!query||[v.name,v.city_name,v.locality,v.address].join(' ').toLowerCase().includes(query.toLowerCase().trim()))&&
-  (!city||v.city_id===city)&&(!sport||v.sports.includes(sport))&&(!rate||v.rate<=Number(rate))&&(!open||(v.opening<=time&&v.closing>time)))
+  (!city||v.city_id===city)&&(!sport||v.sports.includes(sport))&&(!rate||v.rate!==null&&v.rate<=Number(rate))&&(!open||venueOpen(v,time)))
  const ordered=point&&venues?[...venues].sort((a,b)=>{
   const first=coordinates(a),second=coordinates(b)
   return (first?distanceKm(point,first):1e9)-(second?distanceKm(point,second):1e9)
@@ -47,9 +47,9 @@ export function VenueDetails() {
  if(!venue)return <div className="wrap page"><ErrorBox message={catalogError} retry={()=>void refresh()}/>{catalog?<Empty title="Venue unavailable" action={<Link className="btn btn-soft" to="/venues">Browse venues</Link>}/>:<Skeleton/>}</div>
  const matches=catalog?.matches.filter(item=>item.venue_id===id&&isUpcoming(item))??[]
  const time=timeKey(new Date().toISOString())
- return <div className="wrap page"><Link className="text-link back-link" to="/venues"><ArrowLeft size={17}/> Explore venues</Link><div className="detail-feature"><img src={venue.images[image]||'/media/football.webp'} alt={venue.name}/><div><span className="tag">{venue.opening<=time&&venue.closing>time?'Open now':'Closed now'}</span><h1>{venue.name}</h1><p><MapPin size={17}/> {venue.address}</p></div><SaveButton id={venue.id} venue/></div>
+ return <div className="wrap page"><Link className="text-link back-link" to="/venues"><ArrowLeft size={17}/> Explore venues</Link><div className="detail-feature"><img src={venue.images[image]||'/media/football.webp'} alt={venue.name}/><div><span className="tag">{!venue.opening?'Hours unconfirmed':venueOpen(venue,time)?'Open now':'Closed now'}</span><h1>{venue.name}</h1><p><MapPin size={17}/> {venue.address}</p></div><SaveButton id={venue.id} venue/></div>
   {venue.images.length>1&&<div className="chips gallery-thumbs">{venue.images.map((src,i)=><button className="icon-button" key={i} aria-label={'View image '+(i+1)} aria-pressed={image===i} onClick={()=>setImage(i)}><img src={src} alt=""/></button>)}</div>}
-  <div className="two-grid spaced"><section className="surface stack"><h2>Venue information</h2>{venue.description&&<p>{venue.description}</p>}<div className="chips">{venue.sports.map(s=><span className="tag" key={s}>{catalog?.sports.find(item=>item.id===s)?.name??s}</span>)}</div><p>{venue.amenities||'Contact the venue for amenity information.'}</p><p><Clock size={17}/> {venue.opening}–{venue.closing} IST</p><VenueLocation title={venue.name} address={venue.address} venue={venue}/></section><section className="surface stack"><h2>{money(venue.rate)} {venue.rate>0&&<small>per hour</small>}</h2><p>Contact the operator to confirm court availability and reserve your time.</p><Link className="btn btn-primary" to={'/host-match?venue='+venue.id}>Host match here <ArrowRight size={17}/></Link><Link className="text-link" to={'/my-reports?target='+encodeURIComponent('/venues/'+venue.id)}><Flag size={14}/> Report venue details</Link></section></div>
+  <div className="two-grid spaced"><section className="surface stack"><h2>Venue information</h2>{venue.description&&<p>{venue.description}</p>}<div className="chips">{venue.sports.map(s=><span className="tag" key={s}>{catalog?.sports.find(item=>item.id===s)?.name??s}</span>)}</div><p>{venue.amenities||'Contact the venue for amenity information.'}</p><p><Clock size={17}/> {venueHours(venue)}{venue.opening&&' IST'}</p>{venue.website&&<a className="text-link" href={venue.website} target="_blank" rel="noopener noreferrer">Venue website</a>}<VenueLocation title={venue.name} address={venue.address} venue={venue}/></section><section className="surface stack"><h2>{venueRate(venue)}</h2><p>Contact the operator to confirm court availability and reserve your time.</p><Link className="btn btn-primary" to={'/host-match?venue='+venue.id}>Host match here <ArrowRight size={17}/></Link><Link className="text-link" to={'/my-reports?target='+encodeURIComponent('/venues/'+venue.id)}><Flag size={14}/> Report venue details</Link></section></div>
   <section className="feed-section"><SectionHead title="Upcoming Matches at This Venue"/>{matches.length?<div className="card-grid">{matches.map(item=><MatchCard key={item.id} match={item}/>)}</div>:<Empty title="No upcoming matches at this venue"/>}</section>
  </div>
 }

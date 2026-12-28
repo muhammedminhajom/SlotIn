@@ -3,7 +3,7 @@ export type Sport = {id:string;name:string;icon:string;image:string;default_slot
 import type { Coordinates } from './maps-sdk'
 import { displayTimezone, type SavedPreferences } from './settings-preferences'
 
-export type Venue = Coordinates & {id:string;name:string;city_id:string;city_name:string;locality:string;address:string;rate:number;opening:string;closing:string;amenities:string;active:boolean;description?:string;google_coordinates_expires_at?:string|null;sports:string[];images:string[]}
+export type Venue = Coordinates & {id:string;name:string;city_id:string;city_name:string;locality:string;address:string;rate:number|null;opening:string|null;closing:string|null;amenities:string;active:boolean;description?:string;website?:string|null;google_coordinates_expires_at?:string|null;sports:string[];images:string[]}
 export type Match = Coordinates & {
  id:string;title:string;sport_id:string;sport_name:string;venue_id:string;venue_name:string;host_id:string|null;host_name:string;
  description:string;starts_at:string;ends_at:string;skill:string;capacity:number;filled:number;price:number;beginner:boolean;newcomer:boolean;
@@ -41,6 +41,9 @@ export const timeText = (date:string) => new Intl.DateTimeFormat('en-IN',{timeZo
 export const timeKey = (date:string) => new Intl.DateTimeFormat('en-GB',{timeZone:tz,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(date))
 export const timeRange = (match:Match) => timeText(match.starts_at)+' – '+timeText(match.ends_at)
 export const money=(amount:number) => amount?'₹'+amount.toLocaleString('en-IN'):'Free'
+export const venueRate=(venue:Pick<Venue,'rate'>)=>venue.rate===null?'Rate unconfirmed':venue.rate===0?'Free':money(venue.rate)+' / hour'
+export const venueHours=(venue:Pick<Venue,'opening'|'closing'>)=>venue.opening&&venue.closing?venue.opening+'–'+venue.closing:'Hours unconfirmed'
+export const venueOpen=(venue:Pick<Venue,'opening'|'closing'>,time:string)=>Boolean(venue.opening&&venue.closing&&venue.opening<=time&&venue.closing>time)
 export const slots = (item:{capacity:number;filled:number}) => Math.max(0,item.capacity-item.filled)
 export const isUpcoming = (match:Match) => match.status==='approved' && +new Date(match.starts_at)>Date.now()
 export function status(match:Match) {

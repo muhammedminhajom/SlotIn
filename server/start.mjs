@@ -8,6 +8,7 @@ import { createEmailService, mailercloudTransport, supportEmail } from './email.
 import { createSupabaseAuth } from './supabase-auth.mjs'
 import { loadEnvironment, protectBrowserMapsKey, serverConfig } from './config.mjs'
 import { mountWebsite } from './website.mjs'
+import { venuePlaces } from './venue-places.mjs'
 
 let config,smtp,supabaseAuth
 const dev=process.argv.includes('--dev')
@@ -31,7 +32,8 @@ try {
   await seedReference(db)
   await supportEmail(db)
   if (smtp) emailService=createEmailService(db,{origin:config.origin,...smtp})
-  const website=createApp(db,{secure:config.production,origin:config.origin,trustProxy:config.trustProxy,supabaseAuth,emailService})
+  const website=createApp(db,{secure:config.production,origin:config.origin,trustProxy:config.trustProxy,supabaseAuth,emailService,
+    venuePlaces:venuePlaces(process.env.GOOGLE_MAPS_API_KEY)})
   server=createHttpServer(website)
   if (dev) {
     protectBrowserMapsKey(process.env)

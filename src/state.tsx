@@ -39,7 +39,7 @@ export function useData<T>(path:string|null) {
  useEffect(()=>{
   if(!path)return
   const topics=path.startsWith('/admin/')?['admin']:path.startsWith('/discover')||path.startsWith('/matches/')?
-   ['catalog','personal']:['/mine','/pools','/saved-list'].includes(path)?['catalog','personal']:[]
+   ['catalog','personal']:['/mine','/pools','/saved-list','/venue-requests'].includes(path)?['catalog','personal']:[]
   for(const topic of topics)window.addEventListener('slotin:'+topic,reload)
   return ()=>{for(const topic of topics)window.removeEventListener('slotin:'+topic,reload)}
  },[path,reload])

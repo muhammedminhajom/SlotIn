@@ -10,6 +10,10 @@ try {
   await seedReference(db)
   console.log('SlotIn migrations and reference data are ready.')
 } catch(error) {
+  console.error('Error code:', error.code)
+  console.error('Error type:', error.name)
+  console.error('Error details:', error.message)
+  console.error('Migration position:', error.position)
   console.error('SlotIn database setup failed.',error.code??(db?'Check schema write permissions.':error instanceof TypeError?'Check DATABASE_URL.':error.message.startsWith('DATABASE_URL')||error.message.startsWith('Clear DATABASE_URL')?error.message:'Check database connectivity and migration permissions.'))
   process.exitCode=1
 } finally {

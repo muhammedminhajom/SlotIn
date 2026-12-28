@@ -115,6 +115,10 @@ export function renderEmail(kind, { origin, name, data }) {
       subject: 'SlotIn email test', action: 'Open admin settings', path: '/admin/settings',
       paragraphs: ['Your SlotIn application email reached this inbox.']
     },
+    venue_request_update: {
+      subject:title, action:'Open My Venue Requests', path:'/my-matches?tab=venue-requests',
+      paragraphs:[`There is an update for ${data.name}. Sign in to view the review details and any saved match drafts.`]
+    },
     new_device: {
       subject:'New sign-in to SlotIn',action:'Review security',path:'/settings/security',
       paragraphs:[`A sign-in used ${data.browser??'an unknown browser'} on ${data.device?.toLowerCase()??'an unknown device'}.`,'Review your sessions if this was unexpected.']

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Link } from 'react-router-dom'
 import { coordinates, distanceKm, fallbackCenter, loadMaps, mapId, mapsAuthError, mapsUrl, type MapLibrary, type MapObject, type MarkerLibrary, type Point, type Place, type PlacesLibrary, browserKey } from './maps-sdk'
-import { isUpcoming, money, type Match, type Venue } from './model'
+import { isUpcoming, venueRate, type Match, type Venue } from './model'
 import { useStore } from './state'
 import { useTheme } from './theme'
 
@@ -143,7 +143,7 @@ export function VenueMap({venues,point,selectVenue}:{venues:Venue[];point?:Point
   {pins.length<venues.length&&<p>{venues.length-pins.length} venues have address and directions only.</p>}
   {venues.length===0&&<p>No venues match the selected filters.</p>}
   {venues.length>0&&<label>Venue on map or list<select value={current.length===1?current[0].id:''} onChange={e=>setSelected(e.target.value?[e.target.value]:[])}><option value="">Select a venue</option>{venues.map(venue=><option key={venue.id} value={venue.id}>{venue.name} · {venue.city_name}</option>)}</select></label>}
-  {current.length>0&&<div className="stack" aria-label="Selected venues" ref={detail}><button type="button" className="btn btn-outline btn-small" onClick={()=>setSelected([])}>Close venue details</button>{current.map(venue=><article className="venue-map-popup" key={venue.id} aria-live="polite">{venue.images[0]&&<img src={venue.images[0]} alt="" loading="lazy"/>}<div className="stack"><h3>{venue.name}</h3><p>{venue.address} · {venue.locality}, {venue.city_name}</p><p>{venue.sports.map(id=>catalog?.sports.find(s=>s.id===id)?.name??id).join(', ')} · {money(venue.rate)} per hour</p><div className="button-row">{selectVenue?<button type="button" className="btn btn-primary btn-small" onClick={()=>selectVenue(venue.id)}>Select venue</button>:<Link className="btn btn-primary btn-small" to={'/venues/'+venue.id}>View Venue</Link>}<DirectionsLinks venue={venue} address={`${venue.name}, ${venue.address}`}/></div></div></article>)}</div>}
+  {current.length>0&&<div className="stack" aria-label="Selected venues" ref={detail}><button type="button" className="btn btn-outline btn-small" onClick={()=>setSelected([])}>Close venue details</button>{current.map(venue=><article className="venue-map-popup" key={venue.id} aria-live="polite">{venue.images[0]&&<img src={venue.images[0]} alt="" loading="lazy"/>}<div className="stack"><h3>{venue.name}</h3><p>{venue.address} · {venue.locality}, {venue.city_name}</p><p>{venue.sports.map(id=>catalog?.sports.find(s=>s.id===id)?.name??id).join(', ')} · {venueRate(venue)}</p><div className="button-row">{selectVenue?<button type="button" className="btn btn-primary btn-small" onClick={()=>selectVenue(venue.id)}>Select venue</button>:<Link className="btn btn-primary btn-small" to={'/venues/'+venue.id}>View Venue</Link>}<DirectionsLinks venue={venue} address={`${venue.name}, ${venue.address}`}/></div></div></article>)}</div>}
  </section>
 }
 
