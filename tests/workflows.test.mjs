@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { openDatabase, first, rows } from '../server/db.mjs'
 import { createApp, sendReminders } from '../server/app.mjs'
 import { createEmailService } from '../server/email.mjs'
-import { seedFixtures, fixtureAdmin, fixturePassword, testMailbox } from './fixtures.mjs'
+import { seedFixtures, fixtureAdmin, fixturePlayer, fixturePassword, testMailbox } from './fixtures.mjs'
 
 test('player and admin workflows share a persistent relational model',async t=>{
  const db=await openDatabase({dataDir:'memory://'})
@@ -253,5 +253,54 @@ test('player and admin workflows share a persistent relational model',async t=>{
   assert.equal(emails.find(message=>message.subject==='SlotIn email test').to.address,fixtureAdmin)
   assert.ok(emails.every(message=>message.headers['mld-track-opens']==='false'))
   assert.ok(!emails.some(message=>message.text.includes('Private staff note')))
+ })
+ await t.test('approval and capacity edits count each offline and registered reservation once',async()=>{
+  const approvalHost=client()
+  await approvalHost('/auth/login','POST',{email:fixturePlayer,password:fixturePassword})
+  const scenarios=[
+   {capacity:10,hostPlaying:true,players:[playerOneId,playerTwoId],filled:8},
+   {capacity:10,hostPlaying:false,players:[playerOneId],filled:6},
+   {capacity:6,hostPlaying:true,players:[],filled:6},
+   {capacity:6,hostPlaying:true,players:[playerOneId],filled:7}
+  ]
+  for (const {capacity,hostPlaying,players,filled} of scenarios) {
+   const input={...matchInput,title:'Capacity regression match',capacity,existing:5,host_playing:hostPlaying}
+   const {id}=await approvalHost('/matches','POST',input,201)
+   for (const player of players) await db.query('INSERT INTO match_participants(match_id,user_id) VALUES($1,$2)',[id,player])
+   if (!players.includes(playerTwoId)) {
+    await db.query("INSERT INTO match_participants(match_id,user_id,status,left_at) VALUES($1,$2,'left',now())",[id,playerTwoId])
+   }
+   const registered=()=>rows(db,'SELECT * FROM match_participants WHERE match_id=$1 ORDER BY user_id',[id])
+   const offline=()=>rows(db,'SELECT * FROM match_guest_slots WHERE match_id=$1 ORDER BY slot_no',[id])
+   const beforeRegistered=await registered()
+   const beforeOffline=await offline()
+   const path='/admin/matches/'+id
+   const beforeReview=await admin(path)
+   assert.equal(beforeReview.status,'pending')
+   assert.equal(beforeReview.capacity,capacity)
+   assert.equal(beforeReview.filled,filled)
+   assert.equal(beforeReview.host_playing,hostPlaying)
+   const approve={id,status:'approved'}
+   if (filled<=capacity) {
+    await admin('/admin/matches','POST',approve)
+    const approved=await guest('/matches/'+id)
+    assert.equal(approved.capacity,capacity)
+    assert.equal(approved.filled,filled)
+    await admin(path,'PUT',{...input,capacity:filled,host_playing:undefined})
+    assert.equal((await admin(path)).host_playing,hostPlaying)
+    assert.equal((await admin(path)).capacity,filled)
+    await admin(path,'PUT',{...input,capacity:filled-1},400)
+    assert.equal((await admin(path)).capacity,filled)
+   } else {
+    const error=await admin('/admin/matches','POST',approve,400)
+    assert.equal(error.error,'The capacity cannot exclude confirmed players.')
+    const rejectedApproval=await admin(path)
+    assert.equal(rejectedApproval.status,'pending')
+    assert.equal(rejectedApproval.capacity,capacity)
+    await guest('/matches/'+id,'GET',undefined,404)
+   }
+   assert.deepEqual(await registered(),beforeRegistered)
+   assert.deepEqual(await offline(),beforeOffline)
+  }
  })
 })

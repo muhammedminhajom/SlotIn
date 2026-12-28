@@ -56,7 +56,7 @@ export function AdminMatchDetail({id,review,onEdited}:{id:string;review:Save;onE
   <p>{match.sport_name} · {match.skill} · Hosted by {match.private_host_name??'Former player'}</p>
   <p>{match.venue_name} · {match.address} · {dateText(match.starts_at)} · {timeRange(match)}</p>
   <p>{money(match.price)}{match.price?' / player':''} · {match.beginner?' Beginner-friendly.':''}{match.newcomer?' Newcomer-friendly.':''}</p>
-  <SlotBar item={match}/>
+  <SlotBar item={match} label="confirmed"/>
   {match.rules&&<><h3>Rules</h3><p>{match.rules}</p></>}
   {match.equipment&&<><h3>Equipment</h3><p>{match.equipment}</p></>}
   {match.cancellation&&<><h3>Cancellation</h3><p>{match.cancellation}</p></>}
@@ -116,7 +116,7 @@ function EditMatch({match,back,onEdited}:{match:Detail;back:()=>void;onEdited:()
   <label>Venue<select key={sport+'-venue'} name="venue_id" defaultValue={sport===match.sport_id?match.venue_id:''} required><option value="">Select venue</option>{venueOptions.map(item=><option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
   <label>Skill level<select key={sport+'-skill'} name="skill" defaultValue={sport===match.sport_id?match.skill:''} required><option value="">Select skill</option>{sportOptions.map(item=><option key={item}>{item}</option>)}</select></label>
   <div className="form-grid">{field('Match date','date',date,{type:'date'})}{field('Start time (IST)','start',timeKey(match.starts_at),{type:'time'})}{field('End time (IST)','end',timeKey(match.ends_at),{type:'time'})}
-   {field('Total capacity','capacity',match.capacity,{type:'number',min:2,max:100})}{field('Offline confirmed slots','existing',match.existing??0,{type:'number',min:0,max:100})}
+   {field('Total capacity','capacity',match.capacity,{type:'number',min:2,max:100})}{field('Offline confirmed players (excluding the host)','existing',match.existing??0,{type:'number',min:0,max:100})}
    {field('Cost per player (₹)','price',match.price,{type:'number',min:0,max:100000})}{field('Venue cost (₹)','venue_cost',match.venue_cost??0,{type:'number',min:0,max:1000000})}</div>
   <label>Description<textarea name="description" defaultValue={match.description} required minLength={10} maxLength={1600}/></label>
   <label>Equipment<textarea name="equipment" defaultValue={match.equipment} maxLength={500}/></label>

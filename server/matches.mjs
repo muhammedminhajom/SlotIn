@@ -63,10 +63,15 @@ export async function validateMatch(db,input) {
   if (!venue||!sport) fail(400,'Choose a venue and skill level available for this sport.')
 }
 
-export async function validateCapacity(db,id,hostId,input) {
-  const held=await first(db,`SELECT count(*)::int AS count FROM match_confirmed_slots WHERE match_id=$1
-    AND ($2::boolean IS NULL OR user_id IS DISTINCT FROM $3::uuid)`,[id,input.host_playing??null,hostId])
-  if (input.existing+held.count+Number(Boolean(input.host_playing&&hostId))>input.capacity) fail(400,'The capacity cannot exclude confirmed players.')
+export async function validateCapacity(db,id,hostId,{capacity,existing,host_playing}) {
+  const held=await first(db,`SELECT
+    count(*) FILTER (WHERE user_id IS NULL)::int AS offline,
+    count(*) FILTER (WHERE user_id IS NOT NULL AND user_id IS DISTINCT FROM $2::uuid)::int AS other_players,
+    COALESCE(bool_or(user_id=$2::uuid),false) AS host_playing
+    FROM match_confirmed_slots WHERE match_id=$1`,[id,hostId])
+  const hostPlaying=Boolean(hostId)&&(host_playing??held.host_playing)
+  const occupied=(existing??held.offline)+held.other_players+Number(hostPlaying)
+  if (occupied>capacity) fail(400,'The capacity cannot exclude confirmed players.')
 }
 
 async function timingConflicts(db,match,userId) {

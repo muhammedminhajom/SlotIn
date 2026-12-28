@@ -160,7 +160,7 @@ export function adminRoutes(db,{emailService}={}) {
         if (input.status==='cancelled'&&['cancelled','completed'].includes(current.status)) fail(409,'Match is already closed.')
         if (input.status==='approved') {
           await validateMatch(tx,current)
-          await validateCapacity(tx,input.id,current.host_id,current)
+          await validateCapacity(tx,input.id,current.host_id,{capacity:current.capacity})
         }
         if (input.status==='rejected'&&!input.reason) fail(400,'Enter a private reason for the host.')
         await tx.query("UPDATE matches SET status=$2,rejection=$3,published_at=CASE WHEN $2='approved' THEN now() ELSE published_at END,updated_at=now() WHERE id=$1",[input.id,input.status,input.reason||null])
