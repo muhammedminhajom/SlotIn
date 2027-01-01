@@ -37,7 +37,7 @@ async function canChat(db,id,userId) {
 export async function notifyWaitlist(db,id,title) {
   const player=await first(db,`SELECT w.user_id FROM match_waitlists w JOIN profiles p ON p.id=w.user_id
     JOIN user_roles r ON r.user_id=p.id WHERE w.match_id=$1 AND w.alerted_at IS NULL
-    AND NOT p.suspended AND p.verified AND r.role='user'
+    AND NOT p.suspended AND p.deactivated_at IS NULL AND r.role='user'
     ORDER BY w.created_at,w.user_id LIMIT 1`,[id])
   if (!player) return
   await db.query('UPDATE match_waitlists SET alerted_at=now() WHERE match_id=$1 AND user_id=$2',[id,player.user_id])
@@ -188,7 +188,7 @@ export function matchRoutes(db,{emailService}={}) {
         FROM matches m JOIN venues v ON v.id=m.venue_id JOIN sports_categories s ON s.id=m.sport_id
         JOIN cities c ON c.id=v.city_id WHERE m.id=$1 FOR UPDATE OF m`,[id])
       if (!match) fail(404,'Match not found.')
-      const active=await first(tx,'SELECT id FROM profiles WHERE id=$1 AND NOT suspended AND verified FOR UPDATE',[userId])
+      const active=await first(tx,'SELECT id FROM profiles WHERE id=$1 AND NOT suspended AND deactivated_at IS NULL FOR UPDATE',[userId])
       if (!active) fail(403,'Your account cannot join matches.','account_restricted')
       // Read counts after the row lock has been acquired, so concurrent joins see committed rows.
       const {count}=await first(tx,`SELECT count(*)::int AS count FROM match_confirmed_slots WHERE match_id=$1`,[id])

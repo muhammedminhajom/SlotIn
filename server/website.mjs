@@ -10,13 +10,15 @@ const pages={
   '/':{title:'SlotIn | Find Your Game. Meet Your Team.',description:'Discover local sports matches, venues and welcoming sports communities across Kerala.'},
   '/explore':{title:'Explore Matches',description:'Find local sports matches by city, sport, date and skill level.'},
   '/venues':{title:'Explore Venues',description:'Find sports venues, turfs and courts across Kerala.'},
+  '/booking':{title:'Book a Sports Facility',description:'Check availability and reserve sports turfs and courts on SlotIn.'},
   ...Object.fromEntries(Object.entries(publicMeta).map(([path,meta])=>['/'+path,meta]))
 }
 const privatePage=/^\/(?:admin(?:\/(?:login|dashboard|users|matches|venues|categories|newcomer-pools|reports|analytics|announcements|support|settings))?|settings(?:\/(?:general|account|confirm-email|security|privacy|notifications|sports|location|accessibility|blocked-users|help|about|account-management))?|login|register|verify-email|forgot-password|reset-password|account-restricted|access-denied|onboarding|home|host-match|my-matches|notifications|profile(?:\/edit)?|saved|support|my-reports|newcomer-zone|newcomer-pools\/[a-z0-9-]{1,80}|matches\/[a-z0-9-]{1,80}\/(?:manage|chat))\/?$/i
 const escape=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]))
 
 export function mountWebsite(app,db,origin,{production=true,directory='dist'}={}) {
-  const index=readFileSync(directory+'/index.html','utf8')
+  // Browsers normalize HTML line endings before checking inline script hashes.
+  const index=readFileSync(directory+'/index.html','utf8').replace(/\r\n?/g,'\n')
   const hashes=Array.from(index.matchAll(/<script>([\s\S]*?)<\/script>/g),([,body])=>"'sha256-"+createHash('sha256').update(body).digest('base64')+"'")
   if (production) app.use((_req,res,next)=>{
     res.set('Content-Security-Policy',[
@@ -72,7 +74,7 @@ export function mountWebsite(app,db,origin,{production=true,directory='dist'}={}
   app.get('/{*path}',(req,res)=>{
     const path=req.path.toLowerCase().replace(/\/$/,'')||'/'
     if (Object.hasOwn(pages,path)) return res.type('html').send(html(path,pages[path]))
-    if (privatePage.test(path)) return privateHtml(res)
+    if (privatePage.test(path)||/^\/(?:admin\/bookings|booking\/(?:mine|[a-f0-9-]{36}))$/.test(path)) return privateHtml(res)
     if (/^\/(assets|media)\//i.test(path)) return res.status(404).type('text/plain').send('Asset not found.')
     privateHtml(res,404)
   })

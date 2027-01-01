@@ -14,6 +14,7 @@ import { supportEmail } from './email.mjs'
 import { settingsRoutes } from './settings.mjs'
 import { deliverAfter, notificationEnabled, notificationPolicy } from './settings-policy.mjs'
 import { adminVenueRequestRoutes, venueRequestRoutes } from './venue-requests.mjs'
+import { adminBookingRoutes, bookingRoutes } from './bookings.mjs'
 
 export function createApp(db,options={}) {
   const app=express()
@@ -56,10 +57,12 @@ export function createApp(db,options={}) {
   app.use('/api/auth',authRoutes(db,options))
   app.get('/api/events',openEvents(db))
   app.use('/api/media',mediaRoutes(db))
-  app.use('/api/contact',contactRoutes(db))
+  app.use('/api/contact',contactRoutes(db,options.emailService))
   app.use('/api/settings',settingsRoutes(db,options))
-  app.use('/api/admin/support',adminSupportRoutes(db))
+  app.use('/api/admin/support',adminSupportRoutes(db,options.emailService))
   app.use('/api/admin/venue-requests',adminVenueRequestRoutes(db,options.venuePlaces,options.emailService))
+  app.use('/api/admin/bookings',adminBookingRoutes(db))
+  app.use('/api/bookings',bookingRoutes(db))
   app.use('/api/admin',adminRoutes(db,options))
   app.use('/api',venueRequestRoutes(db,options.venuePlaces),playerRoutes(db,options),matchRoutes(db,options))
   app.get('/api/platform',async (_req,res)=>{

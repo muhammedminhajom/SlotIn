@@ -19,7 +19,7 @@ export async function adminMetrics(db,query) {
       SELECT p.* FROM profiles p JOIN user_roles u ON p.id=u.user_id WHERE u.role='user' AND ${within('p.created_at')}
     )
     SELECT (SELECT count(*)::int FROM registrations) AS users,
-      (SELECT count(*)::int FROM registrations WHERE verified AND NOT suspended) AS active_users,
+      (SELECT count(*)::int FROM registrations WHERE NOT suspended AND deactivated_at IS NULL AND onboarded) AS active_users,
       (SELECT count(*)::int FROM counts) AS matches,
       (SELECT count(*)::int FROM counts WHERE status='pending') AS pending,
       (SELECT count(*)::int FROM counts WHERE status='approved' AND starts_at>now()) AS upcoming,

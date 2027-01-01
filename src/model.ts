@@ -3,7 +3,7 @@ export type Sport = {id:string;name:string;icon:string;image:string;default_slot
 import type { Coordinates } from './maps-sdk'
 import { displayTimezone, type SavedPreferences } from './settings-preferences'
 
-export type Venue = Coordinates & {id:string;name:string;city_id:string;city_name:string;locality:string;address:string;rate:number|null;opening:string|null;closing:string|null;amenities:string;active:boolean;description?:string;website?:string|null;google_coordinates_expires_at?:string|null;sports:string[];images:string[]}
+export type Venue = Coordinates & {id:string;name:string;city_id:string;city_name:string;locality:string;address:string;rate:number|null;opening:string|null;closing:string|null;amenities:string;active:boolean;description?:string;website?:string|null;contact_phone?:string|null;bookable?:boolean;google_coordinates_expires_at?:string|null;sports:string[];images:string[]}
 export type Match = Coordinates & {
  id:string;title:string;sport_id:string;sport_name:string;venue_id:string;venue_name:string;host_id:string|null;host_name:string;
  description:string;starts_at:string;ends_at:string;skill:string;capacity:number;filled:number;price:number;beginner:boolean;newcomer:boolean;

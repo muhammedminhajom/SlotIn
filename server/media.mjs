@@ -49,6 +49,9 @@ export function mediaRoutes(db) {
     const image=await first(db,`SELECT i.mime,i.data FROM media_uploads i WHERE i.id=$1 AND ($3::boolean OR
       EXISTS (SELECT 1 FROM venue_images vi JOIN venues v ON v.id=vi.venue_id JOIN cities c ON c.id=v.city_id
         WHERE vi.url=$2 AND v.active AND c.active)
+      OR EXISTS (SELECT 1 FROM booking_facilities f JOIN venues v ON v.id=f.venue_id JOIN cities c ON c.id=v.city_id
+        WHERE f.photo=$2 AND f.active AND v.booking_enabled AND v.active AND c.active
+          AND EXISTS (SELECT 1 FROM booking_schedules WHERE facility_id=f.id))
       OR EXISTS (SELECT 1 FROM sports_categories s WHERE s.image=$2 AND (s.active OR EXISTS(
         SELECT 1 FROM matches m WHERE m.sport_id=s.id AND m.published_at IS NOT NULL)))
     )`,[id,url,admin?.role==='super_admin'])

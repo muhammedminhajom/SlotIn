@@ -38,7 +38,7 @@ export function useData<T>(path:string|null) {
  },[path,revision])
  useEffect(()=>{
   if(!path)return
-  const topics=path.startsWith('/admin/')?['admin']:path.startsWith('/discover')||path.startsWith('/matches/')?
+  const topics=path.startsWith('/admin/bookings')||path.startsWith('/bookings/')?['bookings']:path.startsWith('/admin/')?['admin']:path.startsWith('/discover')||path.startsWith('/matches/')?
    ['catalog','personal']:['/mine','/pools','/saved-list','/venue-requests'].includes(path)?['catalog','personal']:[]
   for(const topic of topics)window.addEventListener('slotin:'+topic,reload)
   return ()=>{for(const topic of topics)window.removeEventListener('slotin:'+topic,reload)}
@@ -46,10 +46,10 @@ export function useData<T>(path:string|null) {
  return {data:state.path===path?state.data:undefined,error:state.path===path?state.error:undefined,reload}
 }
 
-type Session = {user:User|null;restricted:boolean;google:boolean}
-const emptySession:Session={user:null,restricted:false,google:false}
+type Session = {user:User|null;restricted:boolean;google:boolean;authEmail:boolean;appEmail:boolean}
+const emptySession:Session={user:null,restricted:false,google:false,authEmail:false,appEmail:false}
 type Store = {
- user:User|null; admin:User|null; loaded:boolean;  restricted:boolean; expired:boolean; google:boolean; authError?:string;
+ user:User|null; admin:User|null; loaded:boolean;  restricted:boolean; expired:boolean; google:boolean; authEmail:boolean; appEmail:boolean; authError?:string;
  catalog?:Catalog; catalogError?:string; personal?:Personal;
  refresh:()=>Promise<void>; refreshSession:(admin?:boolean)=>Promise<Session>;
  notify:(message:string)=>void; toast:string; clearToast:()=>void
@@ -119,6 +119,7 @@ export function StateProvider({children}:{children:ReactNode}) {
   const stream=new EventSource('/api/events'+(onAdmin?'?admin=1':''))
   stream.onmessage=event=>{
    if(event.data==='connected'){
+    window.dispatchEvent(new Event('slotin:bookings'))
     if(onAdmin)window.dispatchEvent(new Event('slotin:admin'))
     else void refresh()
    }
@@ -138,7 +139,7 @@ export function StateProvider({children}:{children:ReactNode}) {
  },[toast])
  return <StoreContext.Provider value={{
   user:session?.user??null,admin,loaded:session!==null,restricted:session?.restricted??false,
-  google:session?.google??false,expired,authError,catalog,catalogError,personal:personal?.owner===userId?personal?.data:undefined,
+  google:session?.google??false,authEmail:session?.authEmail??false,appEmail:session?.appEmail??false,expired,authError,catalog,catalogError,personal:personal?.owner===userId?personal?.data:undefined,
   refresh,refreshSession,notify,toast,clearToast:()=>notify('')
  }}>{children}</StoreContext.Provider>
 }

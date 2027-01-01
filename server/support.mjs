@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { first, rows } from './db.mjs'
 import { digest, getSession } from './auth.mjs'
-import { email, fail, picture, requireUser, text, uuid } from './http.mjs'
+import { email, fail, notify, picture, requireUser, text, uuid } from './http.mjs'
 import { cleanPicture } from './media.mjs'
 import { queueSupportEmail } from './email.mjs'
 
@@ -13,7 +13,7 @@ const priorities = ['Low','Normal','High','Urgent']
 const feedbackAreas=['Match discovery','Hosting','Venues and maps','Account and settings','Other']
 const singleLine = (max,min) => text(max,min).regex(/^[^\p{Cc}]+$/u,'Enter a single line of text.')
 
-export function contactRoutes(db) {
+export function contactRoutes(db,emailService) {
   const router = Router()
   const attempts = new Map()
   router.get('/mine',requireUser(db),async (req,res)=>{
@@ -54,8 +54,10 @@ export function contactRoutes(db) {
       if (recent.count>=3) fail(429,'Too many requests from this address. Please try again later.')
       const item=await first(tx,`INSERT INTO support_requests(user_id,full_name,email,category,subject,message,screenshot)
         VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,ticket_number`,[user?.id??null,input.full_name,input.email,input.category,input.subject,message,screenshot])
-      await queueSupportEmail(tx,item.id,'support_received','received')
-      await queueSupportEmail(tx,item.id,'support_ack','acknowledgement')
+      if (emailService) {
+        await queueSupportEmail(tx,item.id,'support_received','received')
+        await queueSupportEmail(tx,item.id,'support_ack','acknowledgement')
+      }
       return item
     })
     res.status(202).json({ticket:ticket.ticket_number})
@@ -63,7 +65,7 @@ export function contactRoutes(db) {
   return router
 }
 
-export function adminSupportRoutes(db) {
+export function adminSupportRoutes(db,emailService) {
   const router=Router()
   router.use(requireUser(db,true),(req,_res,next)=>{
     if (!['super_admin','support'].includes(req.user.role)) fail(403,'Your admin role cannot access support enquiries.')
@@ -111,16 +113,17 @@ export function adminSupportRoutes(db) {
     const id=uuid.parse(req.params.id)
     const input=z.strictObject({id:uuid,message:text(4000,2)}).parse(req.body)
     await db.transaction(async tx=>{
-      const ticket=await first(tx,'SELECT status FROM support_requests WHERE id=$1 FOR UPDATE',[id])
+      const ticket=await first(tx,'SELECT status,user_id,ticket_number FROM support_requests WHERE id=$1 FOR UPDATE',[id])
       if (!ticket) fail(404,'Support ticket not found.')
       const existing=await first(tx,'SELECT ticket_id,sender_id,message FROM support_replies WHERE id=$1',[input.id])
       if (existing?.ticket_id===id && existing.sender_id===req.user.id && existing.message===input.message) return
       if (ticket.status==='Closed') fail(409,'Reopen this ticket before replying.')
       await tx.query('INSERT INTO support_replies(id,ticket_id,sender_id,message) VALUES($1,$2,$3,$4)',[input.id,id,req.user.id,input.message])
-      await queueSupportEmail(tx,id,'support_reply',input.id)
+      if (emailService) await queueSupportEmail(tx,id,'support_reply',input.id)
+      else await notify(tx,ticket.user_id,'Support replied','Enquiry '+ticket.ticket_number,'/settings/help#tickets','support-reply:'+input.id)
       await tx.query(`UPDATE support_requests SET updated_at=now(),status=CASE WHEN status='New' THEN 'Open' ELSE status END WHERE id=$1`,[id])
     })
-    res.status(202).json({status:'pending'})
+    res.status(202).json({status:emailService?'pending':'saved'})
   })
   return router
 }

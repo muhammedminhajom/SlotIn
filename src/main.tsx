@@ -5,10 +5,11 @@ import { StateProvider, useStore } from './state'
 import { Layout, Landing, Explore, HomePage } from './discovery'
 import { AboutPage, ContactPage, LegalPage } from './support-pages'
 import './support.css'
-import { AccountRestricted, AuthPage, Notifications, ProfileEdit, ProfilePage, Reports, SavedPage } from './account'
+import { AccountRestricted, AuthPage, Notifications, ProfileEdit, ProfilePage, Reports, SavedPage, bookingReturn } from './account'
+import { Booking, FacilityBooking, MyBookings } from './booking'
 import { Chat, HostPage, ManageMatch, MatchDetails, MyMatches } from './matches'
 import { Newcomer, VenueDetails, Venues } from './community'
-import { Empty, ErrorBox, Skeleton, Toast } from './ui'
+import { BrandIntro, Empty, ErrorBox, Skeleton, Toast } from './ui'
 import '@fontsource/poppins/latin-400.css'
 import '@fontsource/poppins/latin-500.css'
 import '@fontsource/poppins/latin-600.css'
@@ -51,8 +52,8 @@ function Guard({children}:{children:ReactNode}) {
  if(!loaded)return <div className="wrap page"><Skeleton branded/></div>
  if(!user&&authError)return <div className="wrap page narrow"><ErrorBox message={authError} retry={()=>void refreshSession().catch(()=>undefined)}/></div>
  if(restricted)return <Navigate replace to="/account-restricted"/>
- if(user&&!user.onboarded&&location.pathname!=='/onboarding')return <Navigate replace to="/onboarding"/>
- if(user?.onboarded&&location.pathname==='/onboarding')return <Navigate replace to="/home"/>
+ if(user&&!user.onboarded&&location.pathname!=='/onboarding')return <Navigate replace to={'/onboarding'+(bookingReturn(location.pathname)?'?next='+encodeURIComponent(location.pathname+location.search):'')}/>
+ if(user?.onboarded&&location.pathname==='/onboarding')return <Navigate replace to={bookingReturn(new URLSearchParams(location.search).get('next'))||'/home'}/>
  return user?children:<Navigate replace to={'/login?next='+encodeURIComponent(location.pathname+location.search)+(expired?'&expired=1':'')}/>
 }
 function Scroll() {
@@ -69,6 +70,7 @@ const router=createBrowserRouter(createRoutesFromElements(<Route
  element={<StateProvider><ThemeProvider><Scroll/><SettingsRuntime/><Suspense fallback={<div className="wrap page"><Skeleton branded/></div>}><Outlet/></Suspense><Toast/></ThemeProvider></StateProvider>}>
  <Route path="/admin/login" element={<AdminRoute login/>}/>
  <Route path="/admin" element={<Navigate replace to="/admin/dashboard"/>}/>
+ <Route path="/admin/bookings" element={<Navigate replace to="/admin/dashboard?section=bookings"/>}/>
  <Route path="/admin/:area" element={<AdminRoute/>}/>
  <Route element={<Layout/>}>
   <Route index element={<Landing/>}/>
@@ -76,6 +78,9 @@ const router=createBrowserRouter(createRoutesFromElements(<Route
   <Route path="matches/:id" element={<MatchDetails/>}/>
   <Route path="venues" element={<Venues/>}/>
   <Route path="venues/:id" element={<VenueDetails/>}/>
+  <Route path="booking" element={<Booking/>}/>
+  <Route path="booking/mine" element={<Guard><MyBookings/></Guard>}/>
+  <Route path="booking/:id" element={<FacilityBooking/>}/>
   <Route path="access-denied" element={<div className="wrap page narrow"><Empty title="Access denied" body="Your account cannot access this page." action={<Link className="btn btn-primary" to="/">Back to home</Link>}/></div>}/>
   <Route path="account-restricted" element={<AccountRestricted/>}/>
   <Route path="login" element={<AuthPage key="login" kind="login"/>}/>
@@ -108,7 +113,7 @@ const router=createBrowserRouter(createRoutesFromElements(<Route
   <Route path="*" element={<div className="wrap page"><img className="brand-mark" src="/slotin-icon.svg" alt="SlotIn"/><Empty title="Page not found" action={<Link className="btn btn-primary" to="/">Back to home</Link>}/></div>}/>
  </Route>
 </Route>))
-createRoot(document.getElementById('root')!).render(<RouterProvider router={router}/>)
+createRoot(document.getElementById('root')!).render(<><RouterProvider router={router}/><BrandIntro/></>)
 
 function SupportRedirect(){
  const {user,loaded}=useStore()

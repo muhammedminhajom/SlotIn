@@ -24,7 +24,7 @@ try {
   const marker=await first(client,"SELECT to_regclass('slotin.platform_settings') IS NOT NULL AS settings,to_regclass('slotin.user_roles') IS NOT NULL AS roles")
   const legacy=marker.settings?await rows(client,"SELECT key FROM slotin.platform_settings WHERE key IN ('demo_seed_v1','demo_local_login') ORDER BY key"):[]
   const admins=marker.roles?await first(client,`SELECT count(*)::int AS total,
-    count(*) FILTER (WHERE p.verified AND NOT p.suspended AND p.password_hash IS NOT NULL)::int AS password_ready
+    count(*) FILTER (WHERE NOT p.suspended AND p.password_hash IS NOT NULL)::int AS password_ready
     FROM slotin.user_roles r JOIN slotin.profiles p ON p.id=r.user_id WHERE r.role='super_admin'`):null
   console.log(JSON.stringify({connection,permissions,pending,legacyFixtureMarkers:legacy.map(item=>item.key),administrators:admins},null,2))
   if (!connection.tls||pending.length||legacy.length||permissions.inaccessible_tables||permissions.tables_without_rls||!admins?.password_ready) process.exitCode=1

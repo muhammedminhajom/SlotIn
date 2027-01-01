@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Camera, Download, Eye, EyeOff, Laptop, Smartphone, Tablet, UserX } from 'lucide-react'
 import { api, useData, useStore } from './state'
 import { Avatar, Empty, ErrorBox, Modal, readPicture } from './ui'
@@ -42,7 +42,7 @@ function CropPicture({source,onCrop,onClose}:{source:string;onCrop:(picture:stri
 }
 
 export function AccountSettings({data,reload}:{data:SettingsData;reload:()=>void}){
- const {user,catalog,google,refreshSession}=useStore()
+ const {user,catalog,google,authEmail,refreshSession}=useStore()
  const [params]=useSearchParams()
  const action=useSettingsAction()
  const [imageError,setImageError]=useState('')
@@ -92,10 +92,10 @@ export function AccountSettings({data,reload}:{data:SettingsData;reload:()=>void
    </SettingsCard>
    {crop&&<CropPicture source={crop} onClose={()=>setCrop('')} onCrop={avatar=>{set({...draft,avatar});setCrop('')}}/>}
   </>}</SavedForm>
-  <SettingsCard id="email" title="Email management">
-   <p><strong>{user.email}</strong> <span className="tag">{user.verified?'Verified':'Verification needed'}</span></p>
-   {data.pendingEmail&&<p>Waiting for verification at {data.pendingEmail}.</p>}
-   {!user.verified&&<button className="btn btn-outline" disabled={action.busy} onClick={()=>void action.run(async()=>{
+  <SettingsCard id="email" title={authEmail?'Email management':'Sign-in email'}>
+   <p><strong>{user.email}</strong> <span className="tag">{user.verified?'Verified':'Unverified'}</span></p>
+   {authEmail&&data.pendingEmail&&<p>Waiting for verification at {data.pendingEmail}.</p>}
+   {authEmail&&!user.verified&&<button className="btn btn-outline" disabled={action.busy} onClick={()=>void action.run(async()=>{
     await api('/auth/forgot','POST',{email:user.email,purpose:'verify'})
     setVerification('Check your inbox for a verification link.')
    })}>Resend verification email</button>}
@@ -104,7 +104,7 @@ export function AccountSettings({data,reload}:{data:SettingsData;reload:()=>void
      <label>Current password<input type="password" name="password" autoComplete="current-password" maxLength={128} required/></label></div>
     <button className="btn btn-outline" disabled={action.busy}>{data.pendingEmail?'Send another verification link':'Verify new email address'}</button>
    </form>}
-   {!data.profile.has_password&&<p><Link className="text-link" to="/forgot-password">Set a password</Link> to verify your identity before changing your email.</p>}
+   {authEmail&&!data.profile.has_password&&<p><Link className="text-link" to="/forgot-password">Set a password</Link> to verify your identity before changing your email.</p>}
    {!data.emailConfigured&&<p>Email changes are currently unavailable.</p>}
    <ErrorBox message={action.error}/>{verification&&<p role="status">{verification}</p>}
   </SettingsCard>
@@ -113,7 +113,7 @@ export function AccountSettings({data,reload}:{data:SettingsData;reload:()=>void
    {params.has('google')&&params.get('google')!=='linked'&&<ErrorBox message="Google could not be linked. Select the Google account that uses your SlotIn email."/>}
    <div className="settings-record"><span className="settings-provider" aria-hidden="true">G</span><span><strong>Google</strong><small>{data.profile.google_linked?'Connected':google?'Available':'Google sign-in is unavailable on this deployment'}</small></span>
     {data.profile.google_linked?data.profile.has_password?<button className="btn btn-outline" onClick={()=>setDisconnect(true)}>Disconnect Google</button>:
-     <Link to="/forgot-password" className="text-link">Set a password before disconnecting</Link>:
+     authEmail&&<Link to="/forgot-password" className="text-link">Set a password before disconnecting</Link>:
      google&&<a className="btn btn-outline" href="/api/auth/google?link=1">Connect Google</a>}</div>
   </SettingsCard>
   {disconnect&&<PasswordConfirm title="Disconnect Google?" button="Disconnect Google" onClose={()=>setDisconnect(false)}
@@ -125,8 +125,10 @@ export function ConfirmEmailChange(){
  const {hash}=useLocation()
  const token=new URLSearchParams(hash.slice(1)).get('token')
  const action=useSettingsAction()
- const {refreshSession}=useStore()
+ const {refreshSession,loaded,appEmail}=useStore()
  const [complete,setComplete]=useState(false)
+ if(!loaded)return null
+ if(!appEmail)return <Navigate to="/settings/account" replace/>
  return <div className="wrap page narrow"><SettingsCard title="Confirm your new email">
   <ErrorBox message={action.error}/>
   {complete?<><p role="status">Email updated. Sign in with your new address.</p><Link className="btn btn-primary" to="/login">Sign in</Link></>:
@@ -148,7 +150,7 @@ function stamp(date:string){
 }
 
 export function SecuritySettings({data}:{data:SettingsData}){
- const {refreshSession}=useStore()
+ const {refreshSession,authEmail,appEmail}=useStore()
  const navigate=useNavigate()
  const action=useSettingsAction()
  const devices=useData<{sessions:Session[];activity:Activity[]}>('/settings/sessions')
@@ -177,7 +179,7 @@ export function SecuritySettings({data}:{data:SettingsData}){
     <div className="button-row"><button type="button" className="btn btn-outline" onClick={()=>setShow(!show)}>{show?<EyeOff size={18}/>:<Eye size={18}/>} {show?'Hide passwords':'Show passwords'}</button>
      <button className="btn btn-primary" disabled={action.busy}>Update password</button></div>
     <ErrorBox message={action.error}/>
-   </form>:<Link className="btn btn-outline" to="/forgot-password">Set a password by email</Link>}
+   </form>:authEmail?<Link className="btn btn-outline" to="/forgot-password">Set a password by email</Link>:<p>Use your connected account to sign in.</p>}
   </SettingsCard>
   <SettingsCard id="sessions" title="Active sessions">
    <ErrorBox message={devices.error} retry={devices.reload}/>
@@ -189,21 +191,21 @@ export function SecuritySettings({data}:{data:SettingsData}){
      {session.current?<button className="btn btn-outline" onClick={()=>setResetCurrent(true)}>Log out</button>:data.profile.has_password&&<button className="btn btn-outline" onClick={()=>setRevoke(session)}>Log out device</button>}</div>
    })}
    {Boolean(devices.data?.sessions.some(session=>!session.current))&&
-    (data.profile.has_password?<button className="btn btn-outline" onClick={()=>setRevoke('others')}>Log out all other devices</button>:<Link to="/forgot-password" className="text-link">Set a password to revoke other sessions</Link>)}
+    (data.profile.has_password?<button className="btn btn-outline" onClick={()=>setRevoke('others')}>Log out all other devices</button>:authEmail&&<Link to="/forgot-password" className="text-link">Set a password to revoke other sessions</Link>)}
   </SettingsCard>
   <SettingsCard id="activity" title="Login activity">
    {devices.data?.activity.length===0&&<p>There is no recent recorded login activity.</p>}
    {devices.data?.activity.map(entry=><div className="settings-record" key={entry.id}><span><strong>{deviceLabel(entry.device,entry.browser)}</strong><small>{stamp(entry.created_at)}</small></span>
     <span className="tag">{entry.succeeded?'Successful sign-in':'Failed sign-in'}</span></div>)}
   </SettingsCard>
-  <SettingsCard id="security-alerts" title="Security alerts" description="Choose which account alerts SlotIn emails you.">
+  {appEmail&&<SettingsCard id="security-alerts" title="Security alerts" description="Choose which account alerts SlotIn emails you.">
    <ErrorBox message={editor.error}/>
    <fieldset className="settings-form-fields" disabled={editor.busy}>
     <Switch label="New device sign-in alerts" value={editor.value.new_device} onChange={new_device=>void editor.update({new_device})}/>
     <Switch label="Password change alerts" value={editor.value.password_changed} onChange={password_changed=>void editor.update({password_changed})}/>
     <Switch label="Email change alerts" value={editor.value.email_changed} onChange={email_changed=>void editor.update({email_changed})}/>
    </fieldset>
-  </SettingsCard>
+  </SettingsCard>}
   {revoke&&<PasswordConfirm title={revoke==='others'?'Log out all other devices?':'Log out this device?'} button="Log out" onClose={()=>setRevoke(null)}
    submit={async password=>{await api('/settings/sessions/'+(revoke==='others'?revoke:revoke.id),'DELETE',{password});setRevoke(null);devices.reload()}}/>}
   {resetCurrent&&<Confirm title="Are you sure you want to log out?" confirm="Logout" onClose={()=>setResetCurrent(false)} busy={action.busy} error={action.error} onConfirm={()=>void action.run(async()=>{
@@ -235,7 +237,7 @@ export function BlockedSettings(){
 
 export function AccountManagement({hasPassword,logout}:{hasPassword:boolean;logout:()=>void}){
  const action=useSettingsAction()
- const {refreshSession}=useStore()
+ const {refreshSession,authEmail}=useStore()
  const navigate=useNavigate()
  const [mode,setMode]=useState<'deactivate'|'delete'|null>(null)
  return <>
@@ -248,7 +250,7 @@ export function AccountManagement({hasPassword,logout}:{hasPassword:boolean;logo
     {hasPassword&&<button className="btn btn-outline" onClick={()=>setMode('deactivate')}>Deactivate</button>}</div>
    <div className="settings-account-action"><div><h3>Delete account</h3><p>Remove your account and preferences. Upcoming matches you host will be cancelled. Listing history and support correspondence may be retained.</p></div>
     {hasPassword&&<button className="btn btn-danger" onClick={()=>setMode('delete')}>Delete account</button>}</div>
-   {!hasPassword&&<p><Link className="text-link" to="/forgot-password">Set an account password</Link> to confirm these actions, or <Link className="text-link" to="/settings/help?topic=privacy#contact-support">contact support</Link> for help.</p>}
+   {!hasPassword&&<p>{authEmail&&<><Link className="text-link" to="/forgot-password">Set an account password</Link> to confirm these actions, or </>}<Link className="text-link" to="/settings/help?topic=privacy#contact-support">Contact support</Link> for help.</p>}
   </SettingsCard>
   <SettingsCard title="Log out"><button className="btn btn-outline" onClick={logout}>Log out of this device</button></SettingsCard>
   {mode&&<PasswordConfirm title={mode==='delete'?'Delete your account?':'Deactivate your account?'} button={mode==='delete'?'Permanently delete account':'Deactivate account'}

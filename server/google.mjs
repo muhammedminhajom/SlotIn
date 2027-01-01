@@ -6,6 +6,11 @@ import { termsVersion } from './policies.mjs'
 import { playerHomepage } from './http.mjs'
 
 const cookie='slotin_google_flow'
+function bookingNext(value) {
+  if (typeof value!=='string'||value.length>512) return ''
+  const [path]=value.split('?')
+  return /^\/booking\/(?:mine|[a-f0-9-]{36})$/.test(path)?value:''
+}
 const identitySchema=z.object({
   sub:z.string().min(1).max(255),
   email:z.email().max(254),
@@ -29,7 +34,8 @@ export function googleSignIn(db,{ origin,secure,emailService }) {
       const nonce=token()
       const {codeVerifier,codeChallenge}=await client.generateCodeVerifierAsync()
       const accepted=req.query.terms===termsVersion?termsVersion:''
-      res.cookie(cookie,[state,nonce,codeVerifier,user?.id??'',accepted].join('.'),{...cookieOptions,maxAge:600000})
+      const next=linking?'':bookingNext(req.query.next)
+      res.cookie(cookie,[state,nonce,codeVerifier,user?.id??'',accepted,Buffer.from(next).toString('base64url')].join('.'),{...cookieOptions,maxAge:600000})
       res.redirect(client.generateAuthUrl({
         scope:['openid','email','profile'],state,nonce,code_challenge:codeChallenge,code_challenge_method:'S256',
         prompt:'select_account'
@@ -37,10 +43,12 @@ export function googleSignIn(db,{ origin,secure,emailService }) {
     },
     async finish(req,res) {
       const item=req.headers.cookie?.split(';').map(part=>part.trim()).find(part=>part.startsWith(cookie+'='))
-      const [state,nonce,verifier,linkId,accepted]=item?.slice(cookie.length+1).split('.')??[]
+      const [state,nonce,verifier,linkId,accepted,encodedNext]=item?.slice(cookie.length+1).split('.')??[]
+      const next=bookingNext(Buffer.from(encodedNext??'','base64url').toString())
+      const continuation=next?'&next='+encodeURIComponent(next):''
       res.clearCookie(cookie,cookieOptions)
       const base=linkId?'/settings/account':'/login'
-      const redirect=(result)=>res.redirect(base+'?google='+result)
+      const redirect=(result)=>res.redirect(base+'?google='+result+continuation)
       if (!state||req.query.state!==state||typeof req.query.code!=='string'||req.query.code.length>2048) return redirect('interrupted')
       let identity
       try {
@@ -83,13 +91,13 @@ export function googleSignIn(db,{ origin,secure,emailService }) {
         if (error.code==='23505') return redirect('account_exists')
         throw error
       }
-      if (account?.needsTerms) return res.redirect('/register?google=terms_required')
+      if (account?.needsTerms) return res.redirect('/register?google=terms_required'+continuation)
       if (!account||account.role!=='user') return redirect('account_exists')
       if (account.suspended) return res.redirect('/account-restricted')
       if (linkId) return redirect('linked')
       if (account.deactivated_at) return redirect('account_deactivated')
       await setSession(db,res,account.id,false,false,secure,req,emailService)
-      res.redirect(account.onboarded?await playerHomepage(db,account.id):'/onboarding')
+      res.redirect(account.onboarded?(next||await playerHomepage(db,account.id)):'/onboarding'+(next?'?next='+encodeURIComponent(next):''))
     }
   }
 }

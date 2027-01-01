@@ -10,7 +10,7 @@ import { storeListingImage } from './media.mjs'
 import { adminMetrics } from './metrics.mjs'
 
 const grants={
-  super_admin:['dashboard','users','matches','venues','categories','newcomer-pools','reports','analytics','announcements','settings','support'],
+  super_admin:['dashboard','users','matches','venues','bookings','categories','newcomer-pools','reports','analytics','announcements','settings','support'],
   moderator:['dashboard','users','matches','newcomer-pools','reports','analytics'],
   support:['dashboard','users','reports','support']
 }
@@ -48,7 +48,7 @@ export function adminRoutes(db,{emailService}={}) {
     const area=req.params.area
     access(req,area)
     const queries={
-      users:`SELECT p.id,p.name,p.email,p.city_id,p.created_at,p.suspended,p.verified,p.newcomer,r.role,
+      users:`SELECT p.id,p.name,p.email,p.admin_username,p.city_id,p.created_at,p.suspended,p.onboarded,p.deactivated_at,p.verified,p.newcomer,r.role,
         ARRAY(SELECT sport_id FROM user_sports WHERE user_id=p.id) AS sports,
         (SELECT count(*)::int FROM matches WHERE host_id=p.id) AS hosted FROM profiles p JOIN user_roles r ON r.user_id=p.id ORDER BY p.created_at DESC`,
       matches:matchSelect.replace('SELECT m.id,','SELECT m.id,m.rejection,p.name AS private_host_name,')+' ORDER BY m.starts_at',
@@ -71,7 +71,7 @@ export function adminRoutes(db,{emailService}={}) {
   router.get('/users/:id',async (req,res)=>{
     access(req,'users')
     const id=uuid.parse(req.params.id)
-    const user=await first(db,`SELECT p.id,p.name,p.full_name,p.email,p.city_id,p.locality,p.bio,p.avatar,p.verified,p.suspended,p.newcomer,p.created_at,
+    const user=await first(db,`SELECT p.id,p.name,p.full_name,p.email,p.admin_username,p.city_id,p.locality,p.bio,p.avatar,p.verified,p.suspended,p.onboarded,p.deactivated_at,p.newcomer,p.created_at,
       r.role, c.name AS city_name FROM profiles p JOIN user_roles r ON p.id=r.user_id LEFT JOIN cities c ON c.id=p.city_id WHERE p.id=$1`,[id])
     if (!user) fail(404,'Player account not found.')
     const [sports,participation,history]=await Promise.all([
@@ -294,6 +294,9 @@ export function adminRoutes(db,{emailService}={}) {
         if (input.action==='support') await tx.query("INSERT INTO platform_settings VALUES('support_email',$1,now()) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=now()",[JSON.stringify(input.email)])
         if (input.action==='role') {
           if (input.id===actor) fail(400,'You cannot change your own role.')
+          const account=await first(tx,'SELECT admin_username FROM profiles WHERE id=$1 FOR UPDATE',[input.id])
+          if (!account) fail(404,'Account not found.')
+          if (account.admin_username&&input.role!=='super_admin') fail(400,'This administrator is managed from the command line.')
           await tx.query('UPDATE user_roles SET role=$2 WHERE user_id=$1',[input.id,input.role])
           await tx.query('DELETE FROM sessions WHERE user_id=$1',[input.id])
         }

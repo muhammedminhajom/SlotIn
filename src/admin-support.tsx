@@ -57,7 +57,7 @@ export function AdminSupport({query}:{query:string}){
 }
 
 function TicketDetail({id,back}:{id:string;back:()=>void}){
- const {admin}=useStore()
+ const {admin,appEmail}=useStore()
  const {data,error,reload}=useData<Detail>(path+'/'+id)
  const [reply,setReply]=useState('')
  const [replyId,setReplyId]=useState(()=>crypto.randomUUID())
@@ -74,7 +74,7 @@ function TicketDetail({id,back}:{id:string;back:()=>void}){
   setWorking(true);setFailure('');setMessage('')
   try{
    await api(path+'/'+id+(method==='POST'?'/replies':''),method,input)
-   if(method==='POST'){setReply('');setReplyId(crypto.randomUUID());setMessage('Reply saved and queued for email.')}
+   if(method==='POST'){setReply('');setReplyId(crypto.randomUUID());setMessage(appEmail?'Reply saved and queued for email.':'Reply saved.')}
    reload();window.dispatchEvent(new Event('slotin:support'))
   }catch(error){setFailure((error as Error).message)}finally{setWorking(false)}
  }
@@ -84,7 +84,7 @@ function TicketDetail({id,back}:{id:string;back:()=>void}){
    {data.delivery.map(email=><p key={email.kind}>{email.kind==='support_ack'?'Visitor acknowledgement':'Support inbox notification'} · {deliveryLabels[email.status]}</p>)}
   {item.screenshot&&<details><summary>View attached screenshot</summary><img src={item.screenshot} alt="Screenshot attached to the support ticket"/></details>}
   </section><section className="surface stack"><h2>Conversation history</h2>{data.replies.length?data.replies.map(entry=><article className="notice-preview stack" key={entry.id}><strong>{entry.sender??'SlotIn Support'}</strong><small>{dateText(entry.created_at)} · {entry.delivery?deliveryLabels[entry.delivery]:'Delivery status unavailable'}</small><p className="support-message">{entry.message}</p></article>):<p>No replies yet.</p>}
-   {item.status==='Closed'?<p>Reopen this ticket to send another reply.</p>:<form className="form-stack" onSubmit={e=>{e.preventDefault();void save('POST',{id:replyId,message:reply.trim()})}}><label>Reply by email<textarea required minLength={2} maxLength={4000} rows={6} value={reply} onChange={e=>setReply(e.target.value)}/></label><button className="btn btn-primary" disabled={working||reply.trim().length<2}>Queue email reply</button></form>}
+   {item.status==='Closed'?<p>Reopen this ticket to send another reply.</p>:<form className="form-stack" onSubmit={e=>{e.preventDefault();void save('POST',{id:replyId,message:reply.trim()})}}><label>{appEmail?'Reply by email':'Reply'}<textarea required minLength={2} maxLength={4000} rows={6} value={reply} onChange={e=>setReply(e.target.value)}/></label><button className="btn btn-primary" disabled={working||reply.trim().length<2}>{appEmail?'Queue email reply':'Save reply'}</button></form>}
    {message&&<p className="success" role="status">{message}</p>}
   </section></>}
  </div>

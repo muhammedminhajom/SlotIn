@@ -40,7 +40,7 @@ export function serverConfig(env,dev=false) {
     throw new Error('Vite development mode requires NODE_ENV=development and SLOTIN_MODE=development.')
   }
   if (production) {
-    const required=['DATABASE_URL','APP_ORIGIN','SUPABASE_URL','SUPABASE_SECRET_KEY','SMTP_USER','SMTP_PASS','SMTP_FROM_EMAIL']
+    const required=['DATABASE_URL','APP_ORIGIN']
     const missing=required.filter(key=>!env[key]?.trim())
     if (env.NODE_ENV!=='production') missing.unshift('NODE_ENV=production')
     if (env.SLOTIN_MODE!=='production') missing.unshift('SLOTIN_MODE=production')
@@ -51,6 +51,11 @@ export function serverConfig(env,dev=false) {
   const origin=env.APP_ORIGIN||'http://localhost:'+port
   if (production&&!httpsOrigin(origin)) throw new Error('APP_ORIGIN must be the public HTTPS origin with no path or trailing slash.')
   if (Boolean(env.GOOGLE_CLIENT_ID)!==Boolean(env.GOOGLE_CLIENT_SECRET)) throw new Error('Configure both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to enable Google sign-in.')
-  if (Boolean(env.SUPABASE_URL)!==Boolean(env.SUPABASE_SECRET_KEY)) throw new Error('Configure both SUPABASE_URL and SUPABASE_SECRET_KEY for account email.')
-  return {production,port,host:env.HOST||'127.0.0.1',origin,databaseUrl:databaseUrl(env,production),trustProxy:env.TRUST_PROXY==='1'}
+  const emailDelivery=env.ENABLE_EMAIL_DELIVERY==='1'
+  if (emailDelivery) {
+    const required=['SMTP_USER','SMTP_PASS','SMTP_FROM_EMAIL']
+    if (required.some(key=>!env[key]?.trim())) throw new Error('Configure SMTP_USER, SMTP_PASS and SMTP_FROM_EMAIL when enabling email delivery.')
+    if (Boolean(env.SUPABASE_URL)!==Boolean(env.SUPABASE_SECRET_KEY)) throw new Error('Configure both SUPABASE_URL and SUPABASE_SECRET_KEY for optional account email.')
+  }
+  return {production,port,host:env.HOST||'127.0.0.1',origin,databaseUrl:databaseUrl(env,production),trustProxy:env.TRUST_PROXY==='1',emailDelivery}
 }

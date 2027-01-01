@@ -1,4 +1,3 @@
-import { ThemeToggle } from './theme'
 import { nearbyMatches, useLocationPoint, VenueMap } from './maps'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, NavLink, Outlet, useNavigate, useSearchParams } from 'react-router-dom'
@@ -7,7 +6,7 @@ import { Settings as SettingsIcon } from 'lucide-react'
 import { useData, useStore } from './state'
 import { belongs, dateText, discoveryDay, isUpcoming, levels, slots, timeText, userTimezone, type Match, type Pool, type Profile } from './model'
 import { cityCenters, coordinates, distanceKm } from './maps-sdk'
-import { Avatar, Brand, Directions, Empty, ErrorBox, Header, MatchCard, SectionHead, Skeleton, SportIcon, VenueCard, useAction } from './ui'
+import { Avatar, Brand, BrandMark, Directions, Empty, ErrorBox, Header, MatchCard, SectionHead, Skeleton, SportIcon, VenueCard, useAction } from './ui'
 
 import { useSupportAddress } from './support-pages'
 
@@ -28,10 +27,10 @@ export function Layout() {
  const {act}=useAction()
  const count=personal?.unread??0
  const home=user?'/home':'/'
- const nav=[['Home',home],['Explore Matches','/explore'],['Venues','/venues'],['Newcomer Zone','/newcomer-zone'],['My Matches','/my-matches']]
+ const nav=[['Home',home],['Explore Matches','/explore'],['Venues','/venues'],['Booking','/booking'],['Newcomer Zone','/newcomer-zone'],['My Matches','/my-matches']]
  return <><a href="#main-content" className="skip">Skip to content</a><header className="site-header"><div className="wrap nav-inner">
   <Brand/><nav className="nav-desktop" aria-label="Main navigation">{nav.map(([label,path])=><NavLink end={label==='Home'} key={label} to={path}>{label}</NavLink>)}</nav>
-  <div className="nav-actions"><ThemeToggle compact className="theme-desktop" label="Navigation theme"/><Link className="btn btn-primary nav-host" to="/host-match"><Plus size={18}/> Host a Match</Link>
+  <div className="nav-actions"><Link className="btn btn-primary nav-host" to="/host-match"><Plus size={18}/> Host a Match</Link>
    {user?<><div className="notice-wrap"><button className="icon-button ring-button" onClick={()=>setNotices(!notices)} aria-label={'Notifications, '+count+' unread'} aria-expanded={notices}><Bell size={20}/>{count>0&&<em>{count}</em>}</button>
     {notices&&<div className="dropdown"><div className="section-head"><h3>Notifications</h3><button className="icon-button" aria-label="Close notifications" onClick={()=>setNotices(false)}><X size={16}/></button></div>
     {!personal?.notifications.length&&<p>You’re all caught up.</p>}{personal?.notifications.slice(0,4).map(n=><Link key={n.id} className="notice-preview" to={n.href} onClick={()=>{setNotices(false);if(!n.read_at)void act('/notifications/read',{id:n.id},'')}}><strong>{n.title}</strong><small>{n.body}</small></Link>)}<Link className="text-link" to="/notifications" onClick={()=>setNotices(false)}>View all notifications <ArrowRight size={15}/></Link></div>}
@@ -39,11 +38,11 @@ export function Layout() {
     if(event.key==='Escape'&&profileMenu.current?.open){profileMenu.current.open=false;profileMenu.current.querySelector('summary')?.focus()}
    }}><summary aria-label="Profile menu"><Avatar name={user.name} src={user.avatar}/><ChevronDown size={14}/></summary>
     <div className="dropdown settings-profile-dropdown" onClick={()=>{if(profileMenu.current)profileMenu.current.open=false}}>
-     <Link to="/profile"><UserRound size={18}/> My profile</Link><Link to="/settings"><SettingsIcon size={18}/> Settings</Link>
+     <Link to="/profile"><UserRound size={18}/> My profile</Link><Link to="/booking/mine"><CalendarCheck size={18}/> My Bookings</Link><Link to="/settings"><SettingsIcon size={18}/> Settings</Link>
     </div></details></>:<Link className="nav-sign" to="/login">Log in</Link>}
    <button className="icon-button mobile-menu-button" aria-expanded={menu} aria-label="Toggle navigation" onClick={()=>setMenu(!menu)}>{menu?<X/>:<Menu/>}</button>
   </div>
- </div>{menu&&<nav className="mobile-menu" aria-label="More navigation">{nav.map(([label,path])=><Link key={label} to={path} onClick={()=>setMenu(false)}>{label}</Link>)}{user&&<Link to="/settings" className="settings-mobile-link" onClick={()=>setMenu(false)}><SettingsIcon size={18}/> Settings</Link>}<Link to={user?'/settings/help':'/register'} onClick={()=>setMenu(false)}>{user?'Help and support':'Create account'}</Link><ThemeToggle className="theme-mobile-menu" label="Mobile navigation theme"/></nav>}</header>
+ </div>{menu&&<nav className="mobile-menu" aria-label="More navigation">{nav.map(([label,path])=><NavLink end={label==='Home'} key={label} to={path} onClick={()=>setMenu(false)}>{label}</NavLink>)}{user&&<Link to="/settings" className="settings-mobile-link" onClick={()=>setMenu(false)}><SettingsIcon size={18}/> Settings</Link>}<Link to={user?'/settings/help':'/register'} onClick={()=>setMenu(false)}>{user?'Help and support':'Create account'}</Link></nav>}</header>
  <main id="main-content"><Outlet/></main>
  <footer className="footer"><div className="wrap footer-main"><div><Brand/><p>Find Your Game. Meet Your Team.</p><a className="text-link footer-support" href={'mailto:'+support}>{support}</a></div><nav className="footer-links" aria-label="Footer links">
  <div><strong>Quick Links</strong><Link to="/">Home</Link><Link to="/explore">Explore Matches</Link><Link to="/venues">Venues</Link><Link to="/newcomer-zone">Newcomer Zone</Link></div>
@@ -52,7 +51,7 @@ export function Layout() {
  <div><strong>Admin</strong><Link to="/admin/login">Admin Console</Link></div></nav></div><div className="wrap footer-foot"><span>© {new Date().getFullYear()} SlotIn. All rights reserved.</span></div></footer>
  <nav className="bottom-nav" aria-label="Mobile navigation">{[[Home,'Home',home],[Compass,'Explore','/explore'],[Plus,'Host','/host-match'],[CalendarCheck,'My Matches','/my-matches'],[UserRound,'Profile',user?'/profile':'/login']].map(([Icon,label,path])=>{
   const Item=Icon as typeof Home
-  return <NavLink key={String(label)} end={label==='Home'} to={String(path)} className={label==='Host'?'mobile-host':undefined}>{label==='Home'?<img src="/slotin-icon.svg" alt="" width="21" height="21"/>:<Item size={21}/>}<span>{String(label)}</span></NavLink>
+  return <NavLink key={String(label)} end={label==='Home'} to={String(path)} className={label==='Host'?'mobile-host':undefined}>{label==='Home'?<BrandMark size={21}/>:<Item size={21}/>}<span>{String(label)}</span></NavLink>
  })}</nav></>
 }
 

@@ -1,4 +1,4 @@
-﻿import { once } from 'node:events'
+import { once } from 'node:events'
 import { createServer as createHttpServer } from 'node:http'
 import { existsSync } from 'node:fs'
 import { first, openDatabase } from './db.mjs'
@@ -11,13 +11,20 @@ import { mountWebsite } from './website.mjs'
 import { venuePlaces } from './venue-places.mjs'
 
 let config,smtp,supabaseAuth
-const dev=process.argv.includes('--dev')
+const local=process.argv.includes('--local')
+const dev=local||process.argv.includes('--dev')
 try {
   loadEnvironment()
+  if (local) Object.assign(process.env,{
+    NODE_ENV:'development', SLOTIN_MODE:'development', DATABASE_URL:'',
+    APP_ORIGIN:'', HOST:'127.0.0.1', TRUST_PROXY:'0',
+    ENABLE_EMAIL_DELIVERY:'0', GOOGLE_CLIENT_ID:'', GOOGLE_CLIENT_SECRET:'',
+    GOOGLE_MAPS_API_KEY:''
+  })
   config=serverConfig(process.env,dev)
   if (config.production&&!existsSync('dist/index.html')) throw new Error('Run npm run build first.')
-  smtp=config.production?mailercloudTransport(process.env):null
-  if (process.env.SUPABASE_URL) supabaseAuth=createSupabaseAuth({url:process.env.SUPABASE_URL,secret:process.env.SUPABASE_SECRET_KEY})
+  smtp=config.emailDelivery?mailercloudTransport(process.env):null
+  if (config.emailDelivery&&process.env.SUPABASE_URL) supabaseAuth=createSupabaseAuth({url:process.env.SUPABASE_URL,secret:process.env.SUPABASE_SECRET_KEY})
 } catch (error) {
   console.error('SlotIn startup configuration:',error.code?'Check the environment file format and permissions.':error.message)
   process.exit(1)
@@ -49,7 +56,7 @@ try {
   await db?.close()
   console.error('SlotIn could not start.',error.code==='EADDRINUSE'?'The configured port is already in use.':
     error.code==='LEGACY_FIXTURES'?'Legacy fixture markers were found. Review the database before using it for production.':
-    'Check PostgreSQL connectivity, schema permissions, support email configuration and build assets.',{code:error.code})
+    'Check PostgreSQL connectivity, schema permissions and build assets.',{code:error.code})
   process.exit(1)
 }
 

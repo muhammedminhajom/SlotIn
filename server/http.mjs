@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { first, rows } from './db.mjs'
 import { googleSignIn } from './google.mjs'
-import { checkPassword, clearSession, digest, getSession, hashPassword, recordLogin, setSession, token } from './auth.mjs'
+import { adminUsername, checkPassword, clearSession, digest, getSession, hashPassword, recordLogin, setSession, token } from './auth.mjs'
 import { deliverAfter, notificationEnabled, notificationPolicy } from './settings-policy.mjs'
 import { logAuthEmail } from './supabase-auth.mjs'
 import { termsVersion } from './policies.mjs'
@@ -71,6 +71,7 @@ export async function alertPlayers(db, id, title, body, chatUpdate=false) {
 
 export function authRoutes(db, { secure, origin, mailer, supabaseAuth, emailService }) {
   const router = Router()
+  const authEmail=Boolean(supabaseAuth||mailer)
   const google=googleSignIn(db,{origin,secure,emailService})
   const limits = new Map()
   function rateLimit(req,res,next) {
@@ -124,7 +125,7 @@ export function authRoutes(db, { secure, origin, mailer, supabaseAuth, emailServ
   router.get('/session',async (req,res)=>{
     const admin = req.query.admin==='1'
     const profile = await getSession(db,req,admin,true)
-    res.json({ user:profile?.suspended?null:profile??null, restricted:Boolean(profile?.suspended), google:Boolean(google) })
+    res.json({ user:profile?.suspended?null:profile??null, restricted:Boolean(profile?.suspended), google:Boolean(google), authEmail, appEmail:Boolean(emailService) })
   })
   router.put('/theme',async (req,res)=>{
     const input=z.strictObject({accountId:uuid,admin:z.boolean(),preference:z.enum(['light','dark','system'])}).parse(req.body)
@@ -135,7 +136,6 @@ export function authRoutes(db, { secure, origin, mailer, supabaseAuth, emailServ
   })
   router.post('/register',rateLimit,async (req,res)=>{
     const input = z.object({ name:text(80,2), email, password, phone:text(20).regex(/^[+0-9 ()-]*$/).optional(), city_id:key, terms:z.literal(true) }).parse(req.body)
-    if (!supabaseAuth&&!mailer) fail(503,'Registration email is temporarily unavailable.')
     if (!await first(db,'SELECT 1 FROM cities WHERE id=$1 AND active',[input.city_id])) fail(400,'Select a supported city.')
     if (await first(db,'SELECT 1 FROM profiles WHERE email=$1',[input.email])) fail(409,'An account with this email already exists.')
     const profile = await db.transaction(async tx=>{
@@ -145,23 +145,34 @@ export function authRoutes(db, { secure, origin, mailer, supabaseAuth, emailServ
       await notify(tx,user.id,'Welcome to SlotIn','Set up your sports preferences and find a game.','/onboarding')
       return user
     })
-    const verificationSent=supabaseAuth?await issueProvider(profile.id,'verify'):await issueLocal(profile,'verify')
-    res.status(201).json({ signedIn:false, verificationSent })
+    if (authEmail) {
+      const verificationSent=supabaseAuth?await issueProvider(profile.id,'verify'):await issueLocal(profile,'verify')
+      return res.status(201).json({signedIn:false,verificationSent})
+    }
+    await setSession(db,res,profile.id,false,false,secure,req,emailService)
+    res.status(201).json({signedIn:true,destination:'/onboarding'})
   })
   router.post('/login',rateLimit,async (req,res)=>{
-    const input = z.object({ email,password:z.string().max(128),admin:z.boolean().default(false),remember:z.boolean().default(false),reactivate:z.boolean().optional() }).parse(req.body)
-    const profile = await first(db,'SELECT p.*,r.role FROM profiles p JOIN user_roles r ON r.user_id=p.id WHERE p.email=$1',[input.email])
+    const credentials={password:z.string().max(128),remember:z.boolean().default(false),reactivate:z.boolean().optional()}
+    const input = z.union([
+      z.object({...credentials,email,admin:z.literal(false).default(false)}),
+      z.object({...credentials,admin:z.literal(true),username:z.union([adminUsername,email])}),
+      z.object({...credentials,admin:z.literal(true),email})
+    ]).parse(req.body)
+    const identifier='username' in input?input.username:input.email
+    const profile = await first(db,`SELECT p.*,r.role FROM profiles p JOIN user_roles r ON r.user_id=p.id
+      WHERE ${input.admin&&!identifier.includes('@')?'p.admin_username=$1':'p.email=$1'+(input.admin?' AND p.admin_username IS NULL':'')}`,[identifier])
     if (!(await checkPassword(input.password,profile?.password_hash)) || !profile || input.admin!==staff.includes(profile.role)) {
       if (profile?.role==='user'&&profile.password_hash&&!input.admin) await recordLogin(db,profile.id,req,false)
-      fail(401,'Check your email and password.')
+      fail(401,input.admin?'Check your username and password.':'Check your email and password.')
     }
     if (profile.suspended) fail(403,'This account is suspended. Contact SlotIn support.','account_restricted')
-    if (!profile.verified) fail(403,'Verify your email before signing in.','email_unverified')
+    if (!input.admin&&authEmail&&!profile.verified) fail(403,'Verify your email before signing in.','email_unverified')
     if (profile.deactivated_at) {
       if (!input.reactivate) fail(403,'This account is deactivated. Confirm reactivation to sign in.','account_deactivated')
       await db.query('UPDATE profiles SET deactivated_at=NULL WHERE id=$1 AND NOT suspended',[profile.id])
     }
-    await setSession(db,res,profile.id,input.admin,input.remember,secure,req,emailService)
+    await setSession(db,res,profile.id,input.admin,input.remember,secure,req,emailService,profile.password_hash)
     res.json({ destination:input.admin?'/admin/dashboard':profile.onboarded?await playerHomepage(db,profile.id):'/onboarding' })
   })
   router.post('/logout',async (req,res)=>{
@@ -169,9 +180,10 @@ export function authRoutes(db, { secure, origin, mailer, supabaseAuth, emailServ
     res.json({ ok:true })
   })
   router.post('/forgot',rateLimit,async (req,res)=>{
+    if (!authEmail) fail(404,'Email recovery is unavailable.')
     const input = z.object({email,purpose:z.enum(['reset','verify']).default('reset')}).parse(req.body)
-    if (!supabaseAuth&&!mailer) fail(503,'Account email is temporarily unavailable.')
-    const profile = await first(db,'SELECT id,email,verified FROM profiles WHERE email=$1 AND NOT suspended',[input.email])
+    const profile = await first(db,`SELECT p.id,p.email,p.verified FROM profiles p JOIN user_roles r ON r.user_id=p.id
+      WHERE p.email=$1 AND NOT p.suspended AND r.role='user'`,[input.email])
     if (profile && (input.purpose==='reset'?profile.verified:!profile.verified)) {
       if (supabaseAuth) await issueProvider(profile.id,input.purpose)
       else await issueLocal(profile,input.purpose)
@@ -179,6 +191,7 @@ export function authRoutes(db, { secure, origin, mailer, supabaseAuth, emailServ
     res.json({})
   })
   router.post('/redeem',rateLimit,async (req,res)=>{
+    if (!authEmail) fail(404,'Email recovery is unavailable.')
     const fields={purpose:z.enum(['verify','reset']),password:password.optional()}
     const input = z.union([
       z.strictObject({...fields,token:z.string().regex(/^[\w-]{43}$/)}),
@@ -199,9 +212,11 @@ export function authRoutes(db, { secure, origin, mailer, supabaseAuth, emailServ
     await db.transaction(async tx=>{
       // Keep already-issued SlotIn links valid during the provider cutover.
       const profile = identity
-        ? await first(tx,'SELECT id FROM profiles WHERE id=$1 AND email=$2 AND NOT suspended FOR UPDATE',[identity.id,identity.email])
+        ? await first(tx,`SELECT p.id FROM profiles p JOIN user_roles r ON r.user_id=p.id
+          WHERE p.id=$1 AND p.email=$2 AND NOT p.suspended AND r.role='user' FOR UPDATE OF p`,[identity.id,identity.email])
         : 'token' in input && await first(tx,`SELECT p.id FROM auth_tokens t JOIN profiles p ON p.id=t.user_id
-          WHERE t.token_hash=$1 AND t.purpose=$2 AND t.expires_at>now() FOR UPDATE OF p`,[digest(input.token),input.purpose])
+          JOIN user_roles r ON r.user_id=p.id WHERE t.token_hash=$1 AND t.purpose=$2 AND t.expires_at>now()
+          AND r.role='user' AND NOT p.suspended FOR UPDATE OF p`,[digest(input.token),input.purpose])
       if (!profile) fail(400,'This link has expired or was already used.')
       if ('token' in input && !await first(tx,'DELETE FROM auth_tokens WHERE token_hash=$1 RETURNING user_id',[digest(input.token)])) {
         fail(400,'This link has expired or was already used.')
@@ -229,7 +244,7 @@ export function requireUser(db, admin=false) {
   return async (req,res,next)=>{
     req.user = await getSession(db,req,admin,true)
     if (req.user?.suspended) fail(403,'This account is suspended. Contact SlotIn support.','account_restricted')
-    if (!req.user || (admin&&!staff.includes(req.user.role))) fail(401,admin?'Sign in to the admin console.':'Sign in to continue.')
+    if (!req.user || admin!==staff.includes(req.user.role)) fail(401,admin?'Sign in to the admin console.':'Sign in to continue.')
     next()
   }
 }

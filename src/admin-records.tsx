@@ -6,8 +6,8 @@ import { Avatar, ErrorBox, Skeleton, SlotBar, Status, readPicture } from './ui'
 
 type Save=(payload:unknown)=>Promise<boolean>
 export function UserDetails({id,canModerate,onSave}:{id:string;canModerate:boolean;onSave:Save}) {
- type Record={name:string;full_name:string|null;email:string;city_name:string|null;locality:string;bio:string;avatar:string|null;role:string;
-  verified:boolean;suspended:boolean;created_at:string;sports:{name:string;level:string}[];
+ type Record={name:string;full_name:string|null;email:string|null;admin_username:string|null;city_name:string|null;locality:string;bio:string;avatar:string|null;role:string;
+  verified:boolean;suspended:boolean;onboarded:boolean;deactivated_at:string|null;created_at:string;sports:{name:string;level:string}[];
   participation:{id:string;title:string;starts_at:string;status:string;participation:string|null;attended:boolean|null}[];
   history:{action:string;detail:string;created_at:string}[]}
  const {data:user,error,reload}=useData<Record>('/admin/users/'+id)
@@ -23,7 +23,10 @@ export function UserDetails({id,canModerate,onSave}:{id:string;canModerate:boole
  }
  if(!user)return error?<ErrorBox message={error} retry={reload}/>:<Skeleton/>
  return <div className="stack">
-  <div className="button-row"><Avatar name={user.name} src={user.avatar}/><div><strong>{user.full_name||user.name}</strong><p>{user.email}</p></div><span className={'badge '+(user.suspended?'danger':'good')}>{user.suspended?'Suspended':user.verified?'Active':'Unverified'}</span></div>
+  <div className="button-row"><Avatar name={user.name} src={user.avatar}/>
+   <div><strong>{user.full_name||user.name}</strong><p>{user.admin_username??user.email}</p>{user.email&&<small>{user.verified?'Verified email':'Unverified email'}</small>}</div>
+   <span className={'badge '+(user.suspended?'danger':'good')}>{user.suspended?'Suspended':user.deactivated_at?'Deactivated':user.onboarded?'Active':'Onboarding'}</span>
+  </div>
   <p>{user.city_name??'City not set'}{user.locality?' · '+user.locality:''} · Joined {dateText(user.created_at)}</p>
   {user.bio&&<p>{user.bio}</p>}
   <div className="chips">{user.sports.map(item=><span className="tag" key={item.name}>{item.name} · {item.level}</span>)}</div>

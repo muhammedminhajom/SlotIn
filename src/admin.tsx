@@ -1,9 +1,10 @@
 import { ThemeToggle } from './theme'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link, NavLink, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Activity, BarChart3, Bell, CalendarDays, Flag, LayoutDashboard, LogOut, MapPin, Megaphone, Plus, Search, Settings2, Shapes, ShieldCheck, Users, UsersRound } from 'lucide-react'
 import { AuthPage } from './account'
 import { AdminSupport, useSupportCount } from './admin-support'
+import { AdminBookings } from './admin-bookings'
 import { VenueLocationFields } from './venue-editor'
 import { AdminVenueRequests } from './venue-requests'
 import { venueRate } from './model'
@@ -17,6 +18,7 @@ const pages=[
  ['users','Users',Users,'Manage player accounts and access.'],
  ['matches','Matches',CalendarDays,'Review hosted games and monitor participation.'],
  ['venues','Venues',MapPin,'Maintain the venues players can discover and use to host matches.'],
+ ['bookings','Bookings',CalendarDays,'Manage reservations, facility hours and blocked times.'],
  ['categories','Categories',Shapes,'Configure sports, default player counts and skill levels.'],
  ['newcomer-pools','Newcomer Pools',UsersRound,'Organize groups and assign beginner-friendly matches.'],
  ['reports','Reports',Flag,'Review player reports and share the outcome with reporters.'],
@@ -26,7 +28,7 @@ const pages=[
  ['support','Support Inbox',Flag,'Review enquiries and reply to visitors.'],
 ] as const
 type Area=typeof pages[number][0]
-type UserRow={id:string;name:string;email:string;city_id:string|null;created_at:string;suspended:boolean;verified:boolean;role:string;hosted:number;sports:string[]}
+type UserRow={id:string;name:string;email:string|null;admin_username:string|null;city_id:string|null;created_at:string;suspended:boolean;onboarded:boolean;deactivated_at:string|null;role:string;hosted:number;sports:string[]}
 type Report={id:string;category:string;description:string;target:string|null;status:string;note:string;created_at:string;has_evidence:boolean;reporter:string|null}
 type Broadcast={id:string;title:string;body:string;city_id:string|null;audience:string;published:boolean;created_at:string}
 type Chart={name:string;count:number}
@@ -47,18 +49,19 @@ export function AdminRoute({login=false}:{login?:boolean}) {
  return admin?<Admin/>:<Navigate to="/admin/login" replace/>
 }
 function Admin() {
- const {area='dashboard'}=useParams()
+ const {area:routeArea='dashboard'}=useParams()
  const {admin,refreshSession,notify,refresh}=useStore()
  const {data:access,error:accessError}=useData<string[]>('/admin/access')
  const unreadSupport=useSupportCount(Boolean(access?.includes('support')))
  const {data:venueNotices}=useData<{count:number}>(access?.includes('venues')?'/admin/venue-requests/notices':null)
  const [params,setParams]=useSearchParams()
+ const area=routeArea==='dashboard'&&params.get('section')==='bookings'?'bookings':routeArea
  const venueTab=params.get('review')?'open':params.get('section')??'active'
  const [range,setRange]=useState<{from:string;to:string}>({from:'',to:''})
  const [rangeError,setRangeError]=useState('')
  const filteredArea=area==='dashboard'||area==='analytics'
  const dates=new URLSearchParams(Object.entries(range).filter(([,value])=>value))
- const {data,error,reload}=useData<unknown>(access?.includes(area)&&area!=='support'?'/admin/'+area+(filteredArea&&dates.size?'?'+dates:''):null)
+ const {data,error,reload}=useData<unknown>(access?.includes(area)&&area!=='support'&&area!=='bookings'?'/admin/'+area+(filteredArea&&dates.size?'?'+dates:''):null)
  const saving=useRef(false)
  const [query,setQuery]=useState('')
  const [tab,setTab]=useState('all')
@@ -78,7 +81,7 @@ function Admin() {
   finally{saving.current=false}
  }
  const matchesQuery=(...values:(string|null|undefined)[])=>values.join(' ').toLowerCase().includes(query.trim().toLowerCase())
- return <div className="admin-layout"><aside className="admin-sidebar"><Brand admin/><nav aria-label="Admin navigation">{pages.filter(page=>access?.includes(page[0])).map(([id,label,Icon])=><NavLink key={id} to={'/admin/'+id}><Icon size={19}/>{label}{id==='venues'&&venueNotices!=null&&venueNotices.count>0&&<span className="badge neutral" aria-label={venueNotices.count+' pending venue requests'}>{venueNotices.count}</span>}{id==='support'&&unreadSupport>0&&<span className="badge neutral" aria-label={unreadSupport+' unread enquiries'}>{unreadSupport}</span>}</NavLink>)}</nav><div className="admin-side-footer"><strong>SlotIn Operations</strong><Link className="text-link" to="/">Player website <span aria-hidden="true">↗</span></Link><button className="text-link" onClick={()=>void logout()}><LogOut size={16}/> Log out</button></div></aside>
+ return <div className="admin-layout"><aside className="admin-sidebar"><Brand admin/><nav aria-label="Admin navigation">{pages.filter(page=>access?.includes(page[0])).map(([id,label,Icon])=><Link key={id} to={id==='bookings'?'/admin/dashboard?section=bookings':'/admin/'+id} className={id===area?'active':undefined} aria-current={id===area?'page':undefined}><Icon size={19}/>{label}{id==='venues'&&venueNotices!=null&&venueNotices.count>0&&<span className="badge neutral" aria-label={venueNotices.count+' pending venue requests'}>{venueNotices.count}</span>}{id==='support'&&unreadSupport>0&&<span className="badge neutral" aria-label={unreadSupport+' unread enquiries'}>{unreadSupport}</span>}</Link>)}</nav><div className="admin-side-footer"><strong>SlotIn Operations</strong><Link className="text-link" to="/">Player website <span aria-hidden="true">↗</span></Link><button className="text-link" onClick={()=>void logout()}><LogOut size={16}/> Log out</button></div></aside>
   <main className="admin-content"><div className="admin-top"><Header title={page?.[1]??'Admin'} description={page?.[3]}/><div className="button-row"><ThemeToggle compact label="Admin header theme"/>{!['dashboard','analytics'].includes(area)&&<label className="search-field"><Search size={18}/><input aria-label="Search admin records" type="search" placeholder="Search records…" value={query} onChange={e=>setQuery(e.target.value)}/></label>}<Link to="/admin/reports" className="icon-button ring-button" aria-label="Review reports"><Bell size={18}/></Link><Avatar name={admin?.name??'Admin'} src={admin?.avatar}/></div></div>
   {filteredArea&&access?.includes(area)&&<form className="surface venue-filter" onSubmit={event=>{
    event.preventDefault();const next=read(event.currentTarget)
@@ -94,9 +97,9 @@ function Admin() {
    }}>Clear range</button></div><ErrorBox message={rangeError}/>
   </form>}
   <ErrorBox message={error??accessError} retry={reload}/>
-  {access&&!access.includes(area)?<Empty title="Access denied" body="This section is unavailable for your role." action={<Link className="btn btn-soft" to="/admin/dashboard">Go to Dashboard</Link>}/>:area==='support'&&access?.includes(area)?<AdminSupport query={query}/>:data===undefined?!error&&!accessError&&<Skeleton/>:<>
+  {access&&!access.includes(area)?<Empty title="Access denied" body="This section is unavailable for your role." action={<Link className="btn btn-soft" to="/admin/dashboard">Go to Dashboard</Link>}/>:area==='support'&&access?.includes(area)?<AdminSupport query={query}/>:area==='bookings'&&access?.includes(area)?<AdminBookings query={query}/>:data===undefined?!error&&!accessError&&<Skeleton/>:<>
    {(area==='dashboard'||area==='analytics')&&<AdminMetrics data={data as Metrics}/>}
-   {area==='users'&&<AdminUsers items={(data as UserRow[]).filter(u=>matchesQuery(u.name,u.email,u.role))} show={setModal} save={save}/>}
+   {area==='users'&&<AdminUsers items={(data as UserRow[]).filter(u=>matchesQuery(u.name,u.admin_username,u.email,u.role))} show={setModal} save={save}/>}
    {area==='matches'&&<><div className="tabs">{matchTabs.map(([key,label])=>
     <button aria-pressed={tab===key} className={tab===key?'active':''} onClick={()=>setTab(key)} key={key}>{label} ({(data as Match[]).filter(match=>inMatchTab(match,key)).length})</button>
    )}</div>
@@ -161,7 +164,7 @@ function AdminUsers({items,show,save}:{items:UserRow[];show:Show;save:(payload:u
  const [city,setCity]=useState('')
  const [sport,setSport]=useState('')
  const [status,setStatus]=useState('')
- function accountStatus(user:UserRow){return user.suspended?'Suspended':user.verified?'Active':'Unverified'}
+ function accountStatus(user:UserRow){return user.suspended?'Suspended':user.deactivated_at?'Deactivated':user.onboarded?'Active':'Onboarding'}
  const filtered=items.filter(user=>(!city||city===user.city_id)&&(!sport||user.sports.includes(sport))&&(!status||status===accountStatus(user)))
  function showProfile(user:UserRow) {
   show({title:user.name,body:<UserDetails id={user.id} canModerate={admin?.role!=='support'} onSave={save}/>})
@@ -179,14 +182,14 @@ function AdminUsers({items,show,save}:{items:UserRow[];show:Show;save:(payload:u
  return <><div className="surface venue-filter">
   <label>City<select aria-label="Filter users by city" value={city} onChange={e=>setCity(e.target.value)}><option value="">All cities</option>{catalog?.cities.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
   <label>Sport<select aria-label="Filter users by sport" value={sport} onChange={e=>setSport(e.target.value)}><option value="">All sports</option>{catalog?.sports.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-  <label>Account status<select aria-label="Filter users by status" value={status} onChange={e=>setStatus(e.target.value)}><option value="">All statuses</option>{['Active','Unverified','Suspended'].map(item=><option key={item}>{item}</option>)}</select></label>
+  <label>Account status<select aria-label="Filter users by status" value={status} onChange={e=>setStatus(e.target.value)}><option value="">All statuses</option>{['Active','Onboarding','Suspended','Deactivated'].map(item=><option key={item}>{item}</option>)}</select></label>
   <button className="btn btn-outline" onClick={()=>{setCity('');setSport('');setStatus('')}}>Clear filters</button>
  </div><div className="spaced"><Table headings={['Player','City','Joined','Matches hosted','Role','Status','Actions']} rows={filtered.map(user=>[
-  user.id,<><strong>{user.name}</strong><small>{user.email}</small></>,catalog?.cities.find(item=>item.id===user.city_id)?.name??'?',
+  user.id,<><strong>{user.name}</strong><small>{user.admin_username??user.email}</small></>,catalog?.cities.find(item=>item.id===user.city_id)?.name??'?',
   dateText(user.created_at),user.hosted,user.role,<span className={'badge '+(user.suspended?'danger':'good')}>{accountStatus(user)}</span>,
   <div className="button-row"><button className="btn btn-soft btn-small" onClick={()=>showProfile(user)}>View profile</button>
    {user.role==='user'&&admin?.role!=='support'&&<button className="text-link" onClick={()=>moderate(user)}>{user.suspended?'Reactivate':'Suspend'}</button>}
-   {admin?.role==='super_admin'&&user.id!==admin.id&&<button className="text-link" onClick={()=>roles(user)}>Change role</button>}
+   {admin?.role==='super_admin'&&user.id!==admin.id&&!user.admin_username&&<button className="text-link" onClick={()=>roles(user)}>Change role</button>}
   </div>
  ])}/></div></>
 }
@@ -266,10 +269,11 @@ function AdminAnnouncements({items,save,show}:{items:Broadcast[];save:Save;show:
  }}><h2>Compose Broadcast</h2><label>Title<input value={title} onChange={e=>setTitle(e.target.value)} required minLength={3} maxLength={100}/></label><label>Message<textarea value={body} onChange={e=>setBody(e.target.value)} required minLength={5} maxLength={1600}/></label><label>City<select name="city_id"><option value="">All cities</option>{catalog?.cities.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Audience<select name="audience"><option value="all">All players</option><option value="newcomers">Newcomers</option><option value="hosts">Hosts</option></select></label>{check('Publish immediately','published')}<button className="btn btn-primary">Save announcement</button></form><section className="surface stack"><h2>Notification Preview</h2><div className="notice-preview"><strong>{title||'Announcement title'}</strong><p>{body||'Your message preview appears here.'}</p></div></section></div><section className="spaced"><h2>Broadcast History</h2><Table headings={['Title','Audience','City','Status','Created','Actions']} rows={items.map(a=>[a.id,a.title,a.audience,a.city_id??'All cities',a.published?'Published':'Draft',dateText(a.created_at),<button className="btn btn-soft btn-small" onClick={()=>edit(a)}>Edit</button>])}/></section></>
 }
 function AdminSettings({config,query,show,save}:{config:{items:City[];config:{key:string;value:string}[]};query:string;show:Show;save:Save}) {
+ const {appEmail}=useStore()
  function edit(city?:City){
   show({title:city?'Edit city':'Add city',body:<form className="form-stack" onSubmit={e=>{e.preventDefault();const v=read(e.currentTarget);void save({action:'city',id:city?.id??makeId(v.name),name:v.name,localities:split(v.localities),active:v.active==='on'})}}>{textInput('City name','name',city?.name)}{textInput('Localities, comma separated','localities',city?.localities.join(', '),'text',false)}{check('Active','active',city?.active??true)}<button className="btn btn-primary">Save city</button></form>})
  }
- return <div className="stack"><section className="surface stack"><h2>Appearance</h2><ThemeToggle label="Admin settings theme"/></section><AdminTestEmail/><section className="surface stack"><h2>Role Permission Matrix</h2><Table headings={['Role','Access']} rows={[
+ return <div className="stack"><section className="surface stack"><h2>Appearance</h2><ThemeToggle label="Admin settings theme"/></section>{appEmail&&<AdminTestEmail/>}<section className="surface stack"><h2>Role Permission Matrix</h2><Table headings={['Role','Access']} rows={[
   ['super','Super Admin','All admin sections and role management'],['mod','Moderator','Dashboard, Users, Matches, Newcomer Pools, Reports and Analytics'],['support','Support','Dashboard, read-only Users and Reports'],['player','User','Player website and their own account data']
  ]}/></section><section className="surface stack"><div className="results-bar"><h2>Supported Cities</h2><button className="btn btn-primary" onClick={()=>edit()}><Plus size={18}/> Add City</button></div><Table headings={['City','Localities','Status','Actions']} rows={config.items.filter(c=>c.name.toLowerCase().includes(query.toLowerCase())).map(c=>[c.id,c.name,c.localities.join(', '),c.active?'Active':'Inactive',<button className="btn btn-soft btn-small" onClick={()=>edit(c)}>Edit</button>])}/></section><form className="surface form-stack" onSubmit={e=>{e.preventDefault();void save({action:'support',email:read(e.currentTarget).email})}}><h2>Support Contact</h2>{textInput('Support email','email',config.config.find(p=>p.key==='support_email')?.value,'email')}<button className="btn btn-primary">Save contact</button></form></div>
 }

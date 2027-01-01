@@ -63,7 +63,7 @@ export function ThemeProvider({children}:{children:ReactNode}){
 
  useLayoutEffect(()=>{
   document.documentElement.dataset.theme=scheme
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',scheme==='dark'?'#100F24':'#1E1B4B')
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',scheme==='dark'?'#050505':'#f6f7f6')
  },[scheme])
 
  useEffect(()=>{
@@ -92,9 +92,9 @@ export function useTheme(){
  return theme
 }
 
-export function ThemeToggle({label='Color theme',compact=false,preview=false,className=''}:{label?:string;compact?:boolean;preview?:boolean;className?:string}){
+export function ThemeToggle({label='Color theme',compact=false,preview=false}:{label?:string;compact?:boolean;preview?:boolean}){
  const {preference,choose}=useTheme()
- return <div className={`theme-toggle${compact?' theme-compact':''}${preview?' theme-previews':''}${className?' '+className:''}`} role="group" aria-label={label}>
+ return <div className={`theme-toggle${compact?' theme-compact':''}${preview?' theme-previews':''}`} role="group" aria-label={label}>
   {options.map(([value,name,Icon])=><button key={value} type="button" aria-pressed={preference===value}
    aria-label={name} title={compact?name:undefined} onClick={()=>choose(value)}>
     {preview&&<span aria-hidden="true" className={`theme-demo theme-demo-${value}`}><span className="theme-demo-nav"><img src="/slotin-icon.svg" alt=""/><i/><i/><i/></span><span className="theme-demo-main"><i/><span/><span/><span/></span></span>}

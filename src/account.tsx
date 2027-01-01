@@ -1,6 +1,6 @@
 import { ThemeToggle } from './theme'
 import { useRef, useState, type FormEvent } from 'react'
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Eye, EyeOff, MapPin } from 'lucide-react'
 import { api, ApiError, useData, useStore } from './state'
 import { revision } from './legal'
@@ -10,8 +10,21 @@ import { Avatar, Brand, Empty, ErrorBox, Header, MatchCard, Modal, SectionHead, 
 function values(form:HTMLFormElement) {
  return Object.fromEntries(new FormData(form))
 }
+export function bookingReturn(next:string|null) {
+ if(!next?.startsWith('/booking/'))return ''
+ const target=new URL(next,window.location.origin)
+ return /^\/booking\/(mine|[a-f0-9-]{36})$/.test(target.pathname)?target.pathname+target.search:''
+}
+const bookingSignupKey='slotin:booking-signup'
+function recoverBookingSignup() {
+ try {
+  const saved=JSON.parse(localStorage.getItem(bookingSignupKey)??'null')
+  localStorage.removeItem(bookingSignupKey)
+  return saved?.expires>Date.now()&&typeof saved.next==='string'?bookingReturn(saved.next):''
+ } catch {return ''}
+}
 export function AuthPage({kind,admin=false}:{kind:'login'|'register'|'forgot'|'verify'|'reset';admin?:boolean}) {
- const {catalog,google,refreshSession}=useStore()
+ const {catalog,google,authEmail,loaded,refreshSession}=useStore()
  const [params]=useSearchParams()
  const navigate=useNavigate()
  const location=useLocation()
@@ -30,6 +43,8 @@ export function AuthPage({kind,admin=false}:{kind:'login'|'register'|'forgot'|'v
   link_email:'Select the Google account that uses your SlotIn email.',terms_required:'Accept the terms below to create an account with Google.'
  }
  const next=params.get('next')
+ const bookingNext=!admin?bookingReturn(next):''
+ const continuation=bookingNext?'?next='+encodeURIComponent(bookingNext):''
  const title=kind==='login'?(admin?'Welcome back':'Welcome back to SlotIn'):kind==='register'?'Create your account':kind==='verify'?'Verify your email':kind==='reset'?'Choose a new password':'Reset your password'
  async function submit(event:FormEvent<HTMLFormElement>) {
   event.preventDefault()
@@ -39,20 +54,30 @@ export function AuthPage({kind,admin=false}:{kind:'login'|'register'|'forgot'|'v
   setError('');setMessage('');setBusy(true)
   try {
    if(kind==='login'){
-    const {destination}=await api<{destination:string}>('/auth/login','POST',{email:form.email,password:form.password,remember:form.remember==='on',admin,reactivate:form.reactivate==='on'})
+    const identifier=admin?{username:form.username}:{email:form.email}
+    const {destination}=await api<{destination:string}>('/auth/login','POST',{...identifier,password:form.password,remember:form.remember==='on',admin,reactivate:form.reactivate==='on'})
     await refreshSession(admin)
     const target=next?.startsWith('/')&&!next.startsWith('//')&&!/[\\\u0000-\u001f]/.test(next)?new URL(next,window.location.origin):null
     const safe=target?.origin===window.location.origin&&!target.pathname.toLowerCase().startsWith('/admin')
-    navigate(!admin&&safe&&destination!=='/onboarding'?target.pathname+target.search+target.hash:destination,{replace:true})
+    navigate(!admin&&safe&&destination!=='/onboarding'?target.pathname+target.search+target.hash:destination+(destination==='/onboarding'?continuation:''),{replace:true})
    }else if(kind==='register'){
     if(form.confirm!==form.password)throw new Error('Passwords must match.')
-    const result=await api<{verificationSent:boolean}>('/auth/register','POST',{email:form.email,password:form.password,name:form.name,city_id:form.city_id,phone:form.phone,terms:form.terms==='on'})
+    const result=await api<{signedIn:boolean;destination?:string;verificationSent?:boolean}>('/auth/register','POST',{email:form.email,password:form.password,name:form.name,city_id:form.city_id,phone:form.phone,terms:form.terms==='on'})
+    if(result.signedIn){
+     await refreshSession()
+     navigate((result.destination??'/onboarding')+continuation,{replace:true})
+     return
+    }
+    if(bookingNext){
+     try{localStorage.setItem(bookingSignupKey,JSON.stringify({next:bookingNext,expires:Date.now()+86400000}))}catch{}
+    }
     if(result.verificationSent===false)setError('Your account was created. Use the resend link to request verification in a minute.')
     else setMessage('Check your inbox for a verification link.')
    }else if((kind==='verify'||kind==='reset')&&code){
     if(kind==='reset'&&form.confirm!==form.password)throw new Error('Passwords must match.')
     await api('/auth/redeem','POST',{...(tokenHash?{token_hash:tokenHash}:{token:code}),purpose:kind,password:form.password})
-    navigate(location.pathname,{replace:true})
+    const recovered=kind==='verify'?recoverBookingSignup():''
+    navigate(location.pathname+(continuation||(recovered?'?next='+encodeURIComponent(recovered):'')),{replace:true})
     setMessage(kind==='verify'?'Email verified. You can sign in.':'Password updated. You can sign in.')
    }else{
     await api('/auth/forgot','POST',{email:form.email,purpose:kind==='verify'?'verify':'reset'})
@@ -66,31 +91,35 @@ export function AuthPage({kind,admin=false}:{kind:'login'|'register'|'forgot'|'v
  }
  const needsEmail=kind==='login'||kind==='register'||kind==='forgot'||kind==='verify'&&!code
  const needsPassword=kind==='login'||kind==='register'||kind==='reset'&&Boolean(code)
+ if(kind!=='login'&&kind!=='register'&&(!loaded||!authEmail)){
+  return loaded?<Navigate to={'/login'+continuation} replace/>:<div className="wrap page"><Skeleton branded/></div>
+ }
  return <div className={'wrap page auth-page '+(admin?'admin-auth':'')}><div className="auth-shell">
   <section className="auth-form"><div className="auth-brand-row"><Brand admin={admin} full/><ThemeToggle compact label="Sign-in and registration theme"/></div><div><h1>{title}</h1>{!admin&&<p>{kind==='login'?'Pick up where you left off.':kind==='register'?'Find a game and meet the people you’ll play with.':'Use your account email or the link you received.'}</p>}</div>
    <form className="form-stack" onSubmit={submit}>
     {kind==='register'&&<label>Full name<input name="name" autoComplete="name" required minLength={2} maxLength={80}/></label>}
-    {needsEmail&&<label>{admin?'Work email':'Email'}<input name="email" type="email" autoComplete={kind==='login'?'username':'email'} required/></label>}
+    {needsEmail&&(admin?<label>Username or email<input name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={254} required/></label>:
+     <label>Email<input name="email" type="email" autoComplete={kind==='login'?'username':'email'} maxLength={254} required/></label>)}
     {kind==='register'&&<><label>Phone (optional)<input name="phone" type="tel" autoComplete="tel" maxLength={20}/></label><label>City<select aria-label="City" name="city_id" defaultValue="" required><option value="" disabled>Select city</option>{catalog?.cities.map(city=><option key={city.id} value={city.id}>{city.name}</option>)}</select></label></>}
     {needsPassword&&<label>Password<div className="input-with-button"><input aria-label="Password" required minLength={kind==='login'?undefined:10} maxLength={128} name="password" type={eye?'text':'password'} autoComplete={kind==='login'?'current-password':'new-password'}/><button type="button" className="icon-button" aria-label={eye?'Hide password':'Show password'} onClick={()=>setEye(!eye)}>{eye?<EyeOff size={18}/>:<Eye size={18}/>}</button></div></label>}
     {(kind==='register'||kind==='reset'&&code)&&<label>Confirm password<input name="confirm" required minLength={10} maxLength={128} type={eye?'text':'password'} autoComplete="new-password"/></label>}
-    {kind==='login'&&<div className="auth-options"><label className="check"><input name="remember" type="checkbox"/>Remember me</label><Link className="text-link" to="/forgot-password">Forgot password?</Link></div>}
+    {kind==='login'&&<div className="auth-options"><label className="check"><input name="remember" type="checkbox"/>Remember me</label>{!admin&&authEmail&&<Link className="text-link" to="/forgot-password">Forgot password?</Link>}</div>}
     {kind==='login'&&reactivate&&<label className="check"><input name="reactivate" type="checkbox" required/>Reactivate my account</label>}
     {kind==='login'&&params.has('deactivated')&&<p className="success" role="status">Your account is deactivated.</p>}
     {kind==='register'&&<label className="check"><input name="terms" type="checkbox" required/><span>I agree to the <Link to="/terms" target="_blank" rel="noopener noreferrer">Terms and Conditions</Link> and acknowledge the <Link to="/privacy-policy" target="_blank" rel="noopener noreferrer">Privacy Policy</Link>.</span></label>}
     <ErrorBox message={error||(googleResult?oauthMessage[googleResult]:undefined)||(params.has('expired')?'Your session expired. Sign in again to continue.':undefined)}/>{message&&<p className="success">{message}</p>}
-    {kind==='register'&&error&&<Link className="text-link" to="/verify-email">Resend verification</Link>}
+    {kind==='register'&&error&&authEmail&&<Link className="text-link" to={'/verify-email'+continuation}>Resend verification</Link>}
 
     {kind==='reset'&&!code?<Link to="/forgot-password" className="btn btn-outline">Request a reset link</Link>:<button disabled={busy} className="btn btn-primary">{busy?'Please wait…':kind==='login'?(admin?'Sign in to Console':'Log in'):kind==='register'?'Create account':kind==='verify'&&code?'Verify email':kind==='reset'?'Save new password':'Send email'} <ArrowRight size={17}/></button>}
     {kind==='register'&&google&&<button className="btn btn-outline" type="button" disabled={busy} onClick={event=>{
      const consent=event.currentTarget.form?.elements.namedItem('terms') as HTMLInputElement|null
-     if(consent?.checked)window.location.assign('/api/auth/google?terms='+revision)
+     if(consent?.checked)window.location.assign('/api/auth/google?terms='+revision+(bookingNext?'&next='+encodeURIComponent(bookingNext):''))
      else consent?.reportValidity()
     }}>Create account with Google</button>}
    </form>
 
-   {google&&!admin&&kind==='login'&&<a className="btn btn-outline" href="/api/auth/google">Continue with Google</a>}
-   {kind==='login'&&!admin?<div className="auth-options"><Link className="text-link" to="/register">Create an account</Link><Link className="text-link" to="/verify-email">Resend verification</Link></div>:<Link className="text-link" to={admin?'/':'/login'}><ArrowLeft size={16}/> {admin?'Back to SlotIn':'Back to login'}</Link>}
+   {google&&!admin&&kind==='login'&&<a className="btn btn-outline" href={'/api/auth/google'+continuation}>Continue with Google</a>}
+   {kind==='login'&&!admin?<div className="auth-options"><Link className="text-link" to={'/register'+continuation}>Create an account</Link>{authEmail&&<Link className="text-link" to={'/verify-email'+continuation}>Resend verification</Link>}</div>:<Link className="text-link" to={admin?'/':'/login'+continuation}><ArrowLeft size={16}/> {admin?'Back to SlotIn':'Back to login'}</Link>}
   </section><aside className="auth-picture"><img src="/media/newcomers.webp" alt="Players gathering at a local sports ground"/><div><MapPin size={18}/><h2>{admin?'SlotIn Operations':'Find Your Game. Meet Your Team.'}</h2></div></aside>
  </div></div>
 }
@@ -103,6 +132,7 @@ function ProfileForm({profile,wizard}:{profile:Profile;wizard:boolean}) {
  const [busy,setBusy]=useState(false)
  const [form,setForm]=useState<Preferences>({...profile,city_id:profile.city_id??'',availability:profile.availability??[],notifications:profile.notifications??true})
  const navigate=useNavigate()
+ const [params]=useSearchParams()
  function set<K extends keyof Preferences>(key:K,value:Preferences[K]){setForm(previous=>({...previous,[key]:value}))}
  function toggleSport(id:string) {
   const sport=catalog?.sports.find(sport=>sport.id===id)
@@ -116,7 +146,7 @@ function ProfileForm({profile,wizard}:{profile:Profile;wizard:boolean}) {
   setBusy(true)
   try{
    await api('/profile','PUT',{...form,onboarded:true})
-   await refreshSession();await refresh();notify(wizard?'Your profile is ready':'Profile saved');navigate(wizard?'/home':'/profile')
+   await refreshSession();await refresh();notify(wizard?'Your profile is ready':'Profile saved');navigate(wizard?(bookingReturn(params.get('next'))||'/home'):'/profile')
   }catch(cause){setError((cause as Error).message)}finally{setBusy(false)}
  }
  const show=(n:number)=>!wizard||step===n

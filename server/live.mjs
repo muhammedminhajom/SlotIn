@@ -12,6 +12,7 @@ export function openEvents(db) {
     let pending=new Set()
     let flush
     function onChange(topic) {
+      if (topic==='bookings') pending.add(topic)
       if (topic==='catalog'&&!admin || topic==='admin'&&admin) pending.add(topic)
       if (userId&&topic==='user:'+userId&&!admin) pending.add('personal')
       if (userId&&topic==='session:'+userId) pending.add('session')

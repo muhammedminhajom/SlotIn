@@ -1,15 +1,34 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Activity, ArrowRight, ArrowUpRight, Bookmark, CalendarDays, Check, ChevronRight, Dribbble, Footprints, Heart, Icon, MapPin, Search, Sparkles, Timer, Users, Volleyball, X, type IconNode } from 'lucide-react'
 import { belongs, dateText, money, slots, status, timeKey, timeRange, venueHours, venueOpen, venueRate, type Match, type Sport, type Venue } from './model'
 import { api, useStore } from './state'
 import { mapsUrl, type Coordinates } from './maps-sdk'
 
+const brandIcon='/slotin-icon.svg'
+
+export function BrandMark({size,className}:{size:number;className?:string}) {
+ return <img className={className} src={brandIcon} width={size} height={size} alt=""/>
+}
+
+function BrandBadge() {
+ return <svg className="brand-full-logo" width="100" height="100" viewBox="0 0 1024 1024" aria-hidden="true">
+  <image href={brandIcon} x="262" y="110" width="500" height="500"/>
+  <text className="brand-wordmark" x="512" y="880" textAnchor="middle" textLength="540" lengthAdjust="spacingAndGlyphs">Slot<tspan className="brand-in">In</tspan></text>
+ </svg>
+}
+
 export function Brand({admin=false,full=false}:{admin?:boolean;full?:boolean}) {
  return <Link className={'brand'+(full?' brand-full':'')} to={admin?'/admin/dashboard':'/'} aria-label={admin?'SlotIn admin':'SlotIn home'}>
-  {full?<img src="/media/slotin-logo-1024.png" width="100" height="100" alt=""/>:<><img className="brand-mark" src="/slotin-icon.svg" width="37" height="37" alt=""/>
-  <span>Slot<span className="brand-in">In</span>{admin&&<small>Admin Dashboard</small>}</span></>}
+  {full?<BrandBadge/>:<><BrandMark size={37} className="brand-mark"/>
+  <span className="brand-wordmark">Slot<span className="brand-in">In</span>{admin&&<small>Admin Dashboard</small>}</span></>}
  </Link>
+}
+export function BrandIntro() {
+ const [show,setShow]=useState(()=>!matchMedia('(prefers-reduced-motion: reduce)').matches)
+ return show?<div className="brand-intro" aria-hidden="true" onAnimationEnd={event=>{
+  if(event.target===event.currentTarget)setShow(false)
+ }}><BrandBadge/></div>:null
 }
 export function Avatar({name,src,size=''}:{name:string;src?:string|null;size?:string}) {
  return src?<img className={'avatar '+size} src={src} alt={name}/>:<span aria-label={name} className={'avatar '+size}>{name.split(' ').slice(0,2).map(word=>word[0]).join('').toUpperCase()}</span>

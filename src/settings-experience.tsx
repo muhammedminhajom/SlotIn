@@ -91,7 +91,7 @@ const reminderOptions=[[15,'15 minutes'],[30,'30 minutes'],[60,'1 hour'],[120,'2
 export function NotificationSettings({value}:{value:Preferences['notifications']}){
  const editor=usePreferenceEditor('notifications',value)
  const action=useSettingsAction()
- const {refresh}=useStore()
+ const {refresh,authEmail,appEmail}=useStore()
  const [confirm,setConfirm]=useState<'clear'|'reset'|null>(null)
  const current=editor.value
  const quiet={quiet:value.quiet,start:value.start,end:value.end,days:value.days,timezone:value.timezone}
@@ -101,8 +101,9 @@ export function NotificationSettings({value}:{value:Preferences['notifications']
  return <>
   <ErrorBox message={editor.error}/>
   <fieldset className="settings-form-fields stack" disabled={editor.busy}>
-   <SettingsCard id="channels" title="Notification channels" description="Essential verification and reset emails are available independently of your optional preferences.">
-    {switches([['app','In-app notifications'],['email','Email notifications'],['muted','Mute optional notifications']])}
+   <SettingsCard id="channels" title="Notification channels" description={authEmail?'Essential verification and reset emails are available independently of your optional preferences.':undefined}>
+    {switches([['app','In-app notifications'],['muted','Mute optional notifications']])}
+    {appEmail&&switches([['email','Email notifications']])}
    </SettingsCard>
    <SettingsCard id="match-notifications" title="Match notifications">{switches(matchEvents)}</SettingsCard>
    <SettingsCard id="reminders" title="Match reminders" description="Select how far ahead of your match to receive a reminder.">

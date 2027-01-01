@@ -4,7 +4,7 @@ import { ArrowUpRight, ChevronDown, Flag, Mail, Search } from 'lucide-react'
 import { Brand, Empty, ErrorBox } from './ui'
 import { ContactForm, useSupportAddress } from './support-pages'
 import { SettingsCard } from './settings-controls'
-import { useData } from './state'
+import { useData, useStore } from './state'
 import { dateText, timeText } from './model'
 import { version } from '../package.json'
 
@@ -30,13 +30,14 @@ type Ticket={id:string;ticket_number:string;subject:string;category:string;messa
  replies:{id:string;message:string;created_at:string}[]}
 
 export function HelpSettings(){
+ const {authEmail}=useStore()
  const [params]=useSearchParams()
  const [query,setQuery]=useState('')
  const address=useSupportAddress()
  const tickets=useData<Ticket[]>('/contact/mine')
  const topic=params.get('topic')
  const selected=topic&&Object.hasOwn(topics,topic)?topics[topic as keyof typeof topics]:undefined
- const visible=faq.filter(([question,answer])=>`${question} ${answer}`.toLowerCase().includes(query.trim().toLowerCase()))
+ const visible=faq.filter(([question,answer,,path])=>(authEmail||path!=='/forgot-password')&&`${question} ${answer}`.toLowerCase().includes(query.trim().toLowerCase()))
  return <>
   <SettingsCard id="faq" title="Frequently asked questions">
    <label className="search-field"><Search size={18}/><input aria-label="Search help" placeholder="Search help..." type="search" value={query} onChange={event=>setQuery(event.target.value)}/></label>

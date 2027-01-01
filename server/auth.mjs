@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
+import { z } from 'zod'
 import { first } from './db.mjs'
 
 const scrypt = promisify(scryptCallback)
@@ -7,6 +8,7 @@ export const digest = (token) => createHash('sha256').update(token).digest('hex'
 export const token = () => randomBytes(32).toString('base64url')
 export const cookieName = (admin) => admin ? 'slotin_admin' : 'slotin_session'
 const deviceCookie='slotin_device'
+export const adminUsername=z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9_.-]{2,39}$/)
 
 export async function hashPassword(password) {
   const salt = randomBytes(16).toString('hex')
@@ -54,7 +56,7 @@ export async function getSession(db, request, admin = false, includeRestricted =
     AND p.deactivated_at IS NULL AND ((s.revoked_at IS NULL AND NOT p.suspended) OR ($3 AND p.suspended))`, [hash,admin,includeRestricted])
 }
 
-export async function setSession(db, response, userId, admin, remember, secure, request, emailService) {
+export async function setSession(db, response, userId, admin, remember, secure, request, emailService, expectedPasswordHash) {
   const value = token()
   const maxAge = (remember ? 14 * 24 : 12) * 60 * 60 * 1000
   const [device,browser]=sessionDevice(request)
@@ -62,8 +64,12 @@ export async function setSession(db, response, userId, admin, remember, secure, 
   const deviceValue=!admin&&(device||browser)?(/^[-\w]{43}$/.test(knownCookie??'')?knownCookie:token()):null
   const deviceKey=deviceValue?digest(deviceValue):null
   await db.transaction(async tx=>{
-    const account=await first(tx,'SELECT deactivated_at,suspended FROM profiles WHERE id=$1 FOR UPDATE',[userId])
+    const account=await first(tx,`SELECT p.deactivated_at,p.suspended,p.password_hash,r.role FROM profiles p
+      JOIN user_roles r ON r.user_id=p.id WHERE p.id=$1 FOR UPDATE OF p`,[userId])
     if (!account||account.deactivated_at||account.suspended) throw Object.assign(new Error('This account is unavailable.'),{status:403})
+    if (admin===(account.role==='user')||(expectedPasswordHash!==undefined&&account.password_hash!==expectedPasswordHash)) {
+      throw Object.assign(new Error('Sign in again with your current credentials.'),{status:401})
+    }
     const known=!deviceKey||await first(tx,'SELECT 1 FROM login_activity WHERE user_id=$1 AND succeeded AND device_key=$2',[userId,deviceKey])
     await tx.query('INSERT INTO sessions(token_hash,user_id,expires_at,admin,device,browser,last_active_at) VALUES($1,$2,$3,$4,$5,$6,now())',
       [digest(value),userId,new Date(Date.now()+maxAge),admin,device,browser])

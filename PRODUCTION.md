@@ -2,7 +2,7 @@
 
 ## Hosting
 
-Use a paid Render Node Web Service, or an equivalent always-on service with Express, outbound SMTP port 587, and a PostgreSQL connection that supports `LISTEN/NOTIFY`. Run one instance initially. The Express process serves the site and also polls the reminder and email outboxes. Set the service's health check path to `/healthz` and keep automatic deployment disabled until the staging checks below pass. [Render Express setup](https://render.com/docs/deploy-node-express-app), [health checks](https://render.com/docs/health-checks), [SMTP connectivity](https://render.com/docs/outbound-connections).
+Use a Render Node Web Service or an equivalent Node host with a PostgreSQL connection that supports `LISTEN/NOTIFY`. The default deployment uses password sign-in and in-app notifications. The Express process serves the site and runs the reminder worker. Set the health check path to `/healthz`. [Render Express setup](https://render.com/docs/deploy-node-express-app), [health checks](https://render.com/docs/health-checks).
 
 - Node.js 24 LTS. Set `NODE_VERSION=24` on Render and keep a current 24.x patch release.
 - Install with `npm ci --include=dev`. Build with `npm run build`. On Render, enter `npm ci --include=dev && npm run build && npm prune --omit=dev` as the build command so the deployed service keeps only runtime dependencies.
@@ -13,9 +13,8 @@ Use a paid Render Node Web Service, or an equivalent always-on service with Expr
 | Environment | Purpose |
 | --- | --- |
 | `DATABASE_URL` | Required PostgreSQL URI with verified TLS. Omit SSL options or use `sslmode=verify-full`. Use the provider's trusted CA through `NODE_EXTRA_CA_CERTS` if required. |
-| `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | Required Supabase Auth project URL and server-side key. |
-| `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM_EMAIL` | Required Mailercloud relay credentials and verified sender. |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_NAME`, `SUPPORT_EMAIL` | Relay host and port 587 with STARTTLS, sender name SlotIn, and support inbox `supportstolin@gmail.com`. |
+| `ENABLE_EMAIL_DELIVERY` | Leave unset or at `0` for password-only player registration and login. Administrator password resets use the local command. |
+| `SUPPORT_EMAIL` | Optional public contact address. |
 | `VITE_GOOGLE_MAPS_API_KEY`, `VITE_GOOGLE_MAPS_MAP_ID` | Website-restricted public browser key and map ID. Set before building. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional Google OAuth pair. Authorize the exact HTTPS `/api/auth/google/callback` URL. |
 | `GOOGLE_MAPS_API_KEY` | Optional private Places API (New) key for venue search and Place ID validation. Restrict it to the Places API and the service’s outbound IP ranges. |
@@ -28,13 +27,13 @@ The current local configuration uses the same value for the public and private M
 
 1. Use a direct PostgreSQL connection or the Supabase Session pooler. Keep the `slotin` schema out of the Supabase Data API. The backend role needs to own its schema objects and have permission to apply migrations, create indexes and triggers, and maintain a persistent listener. Use a dedicated role with access limited to the application database and schema. [Supabase PostgreSQL connections](https://supabase.com/docs/guides/database/connecting-to-postgres).
 2. Run `npm run db:check` against the intended target. The command uses a read-only transaction and reports TLS, migrations, permissions, legacy fixture markers and administrator readiness. A fresh database reports pending migrations. Check the target and restore a backup into a separate database before applying changes to existing data. Keep backups encrypted and review retention and restore access. [Supabase backup and restore](https://supabase.com/docs/guides/platform/backups).
-3. Run `npm run db:seed` against the confirmed target. It applies migrations and inserts reference data where missing. Startup also applies pending migrations. Rehearse [migration 009](migrations/009_venue_requests.sql) against a staging copy of the target. Rerun `npm run db:check` after migrations and administrator verification.
-4. Use the existing verified staff account. If the target has no super administrator, set a dedicated `ADMIN_EMAIL` and unique `ADMIN_PASSWORD` of 16–128 characters in a one-time command environment. Run `npm run db:provision-admin`, then remove both temporary variables from that environment. Request a verification email at `/verify-email`, confirm it, and sign in at `/admin/login`. The command preserves existing administrators and rejects an email that belongs to an existing account. Startup never provisions accounts.
+3. Run `npm run db:seed` against the confirmed target. It applies migrations and inserts reference data where missing. Startup also applies pending migrations. Rehearse the booking and administrator migrations on a staging copy, then rerun `npm run db:check`.
+4. Follow [administrator setup and reset](README.md#administrator-setup-and-password-reset). On a fresh database, run `npm run db:provision-admin` with `ADMIN_USERNAME` and `ADMIN_PASSWORD`. Sign in at `/admin/login` and open `/admin/dashboard`. Use `npm run db:reset-admin-password` to rotate the password and revoke sessions.
 
 ## Live service checks
 
-- Use [the existing Supabase and Mailercloud setup instructions](README.md#deploy-with-supabase-auth-and-mailercloud). Set Custom SMTP in Supabase, enable confirmation, and keep direct Supabase signup disabled. Install the repository's confirmation and recovery templates and verify the Site URL. Verify the sender domain and outbound relay on the Express host. Send a test only to an authorized staging inbox.
-- In staging, register and confirm a player, redeem a reset link, and check the welcome, joining, approval, cancellation, reminder, support enquiry, and staff reply messages. Inspect Mailercloud acceptance and inbox delivery separately. Confirm links target the HTTPS origin.
+- With email delivery disabled, register a player, finish onboarding, reserve and cancel a facility, and check the in-app notifications. Sign in and out as the administrator, then verify the admin APIs reject the old session.
+- If you enable email delivery, follow the [optional Supabase Auth and Mailercloud setup](README.md#optional-supabase-auth-and-mailercloud) and verify it with a staging account.
 - For Maps, enable Maps JavaScript API and Places API (New), supply the browser-restricted key and map ID at build time, and check light and dark maps, marker interaction and venue autocomplete on the exact staging and eventual production origins. Exercise optional Google sign-in with the configured callback. [Google Maps launch checklist](https://developers.google.com/maps/prelaunch-checklist).
 - Run `npm test`, `npm run test:browser`, and `npm audit --omit=dev --audit-level=high`. Check HTTPS redirects, secure cookies, admin authorization, `/healthz`, `/robots.txt`, `/sitemap.xml`, public canonical URLs, private-page `noindex`, and a real HTTP 404. Run a restart and verify settings, sessions and stored data.
 - Obtain owner approval of the Privacy Policy, Terms, retention and child-account procedures before public launch. The legal pages still carry their draft status.

@@ -11,9 +11,29 @@ import { openDatabase } from '../server/db.mjs'
 import { createApp } from '../server/app.mjs'
 import { mountWebsite } from '../server/website.mjs'
 import { buildWebsite } from '../server/build.mjs'
+import { provisionFirstAdmin } from '../server/provision-admin.mjs'
 import { seedFixtures, fixtureAdmin, fixturePlayer, fixturePassword, testMailbox } from './fixtures.mjs'
 import { renderEmail } from '../server/email-templates.mjs'
 import { dayKey } from './support.mjs'
+
+const bookingAdminPassword='Browser#7241'
+
+function contrast(first,second){
+ const luminance=color=>color.match(/\d+/g).slice(0,3).map(Number)
+  .map(channel=>channel/255)
+  .map(channel=>channel<=0.04045?channel/12.92:((channel+0.055)/1.055)**2.4)
+  .reduce((total,channel,index)=>total+channel*[0.2126,0.7152,0.0722][index],0)
+ const levels=[luminance(first),luminance(second)].sort((a,b)=>b-a)
+ return (levels[0]+0.05)/(levels[1]+0.05)
+}
+
+async function checkTextContrast(locator){
+ const colors=await locator.evaluate(element=>{
+  const style=getComputedStyle(element)
+  return [style.color,style.backgroundColor]
+ })
+ assert.ok(contrast(...colors)>=4.5,`${locator}: ${colors.join(' on ')}`)
+}
 
 test('player and admin flows run in a browser at desktop and mobile widths',async t=>{
  const temp=resolve(tmpdir())
@@ -33,6 +53,7 @@ test('player and admin flows run in a browser at desktop and mobile widths',asyn
   else process.env.VITE_GOOGLE_MAPS_MAP_ID=previousMap
  }
  const db=await openDatabase({dataDir:'memory://'})
+ await provisionFirstAdmin(db,'booking-admin',bookingAdminPassword)
  await seedFixtures(db)
  const mailbox=testMailbox()
  await db.query("UPDATE venues SET latitude=8.558,longitude=76.882 WHERE id='greenfield'")
@@ -42,9 +63,9 @@ test('player and admin flows run in a browser at desktop and mobile widths',asyn
  const origin='http://127.0.0.1:'+server.address().port
  app=createApp(db,{origin,mailer:mailbox.mailer})
  mountWebsite(app,db,origin,{directory})
- async function loginForm(tab,admin=false){
-  await tab.getByLabel(admin?'Work email':'Email',{exact:true}).fill(admin?fixtureAdmin:fixturePlayer)
-  await tab.getByLabel('Password',{exact:true}).fill(fixturePassword)
+ async function loginForm(tab,admin=false,identifier=admin?fixtureAdmin:fixturePlayer,password=fixturePassword){
+  await tab.getByLabel(admin?'Username or email':'Email',{exact:true}).fill(identifier)
+  await tab.getByLabel('Password',{exact:true}).fill(password)
   await tab.getByRole('button',{name:admin?'Sign in to Console':'Log in',exact:true}).click()
  }
  function loginRequest(request,admin=false){
@@ -66,6 +87,131 @@ test('player and admin flows run in a browser at desktop and mobile widths',asyn
  mobile.setDefaultTimeout(10000)
  const page=track(await desktop.newPage())
  const phone=track(await mobile.newPage())
+ await t.test('book and cancel at 320px with password registration and admin access without email',async()=>{
+  let localApp
+  const localServer=createServer((req,res)=>localApp(req,res)).listen(0,'127.0.0.1')
+  await once(localServer,'listening')
+  const origin='http://127.0.0.1:'+localServer.address().port
+  localApp=createApp(db,{origin})
+  mountWebsite(localApp,db,origin,{directory})
+  const staff=await browser.newContext({viewport:{width:1440,height:1000}})
+  const player=await browser.newContext({viewport:{width:320,height:850},isMobile:true,hasTouch:true})
+  try {
+   staff.setDefaultTimeout(10000)
+   player.setDefaultTimeout(10000)
+   const setup=track(await staff.newPage())
+   await setup.goto(origin+'/admin/dashboard?section=bookings')
+   await setup.waitForURL('**/admin/login')
+   assert.equal((await staff.request.get(origin+'/api/admin/bookings/setup')).status(),401)
+   await loginForm(setup,true,'booking-admin',bookingAdminPassword)
+   await setup.waitForURL('**/admin/dashboard')
+   await setup.getByRole('navigation',{name:'Admin navigation'}).getByRole('link',{name:'Bookings',exact:true}).click()
+   await setup.waitForURL('**/admin/dashboard?section=bookings')
+   await setup.getByRole('button',{name:'Venue setup',exact:true}).click()
+   await setup.getByLabel('Manage venue').selectOption('greenfield')
+   await setup.getByLabel('Accept SlotIn bookings').check()
+   await setup.getByLabel('Public venue phone').fill('+91 98765 43210')
+   await setup.getByRole('button',{name:'Save venue booking settings'}).click()
+   await setup.getByText('Changes saved',{exact:true}).waitFor()
+   await setup.getByRole('button',{name:'Add facility'}).click()
+   const facility=setup.getByRole('dialog',{name:'Add facility'})
+   await facility.getByLabel('Facility name').fill('Browser Turf')
+   await facility.getByLabel('Facility type').fill('Football turf')
+   await facility.getByLabel('Hourly rate (INR)').fill('1200')
+   await facility.getByLabel('Football',{exact:true}).check()
+   const day=dayKey(Date.now()+3*86400000)
+   const weekday=new Intl.DateTimeFormat('en',{weekday:'long',timeZone:'UTC'}).format(new Date(day+'T00:00Z'))
+   await facility.getByRole('group',{name:weekday,exact:true}).getByLabel('Open',{exact:true}).check()
+   await facility.getByRole('button',{name:'Save facility',exact:true}).click()
+   await setup.getByRole('heading',{name:'Browser Turf',exact:true}).waitFor()
+   const layout=track(await player.newPage())
+   await layout.goto(origin+'/venues/greenfield')
+   await layout.getByRole('link',{name:'Book this venue'}).waitFor()
+   await layout.getByRole('button',{name:'Toggle navigation'}).click()
+   await layout.getByRole('navigation',{name:'More navigation'}).getByRole('link',{name:'Booking',exact:true}).click()
+   await layout.getByLabel('Date (IST)',{exact:true}).fill(day)
+   await layout.getByRole('button',{name:'Search facilities'}).click()
+   await layout.getByRole('link',{name:'View times for Browser Turf'}).click()
+   await layout.getByRole('button',{name:'10:00 available'}).click()
+   await layout.waitForURL('**/*start=600*')
+   await layout.getByLabel('Duration',{exact:true}).selectOption('60')
+   await layout.getByText('10:00–11:00 IST',{exact:true}).waitFor()
+   await layout.getByRole('button',{name:'Toggle navigation'}).click()
+   assert.equal(await layout.getByRole('navigation',{name:'More navigation'}).getByRole('link',{name:'Booking',exact:true}).getAttribute('aria-current'),'page')
+   await layout.getByRole('button',{name:'Toggle navigation'}).click()
+   await layout.getByRole('navigation',{name:'Mobile navigation',exact:true}).getByRole('link',{name:'Host',exact:true}).waitFor()
+   assert.equal(await layout.evaluate(()=>document.documentElement.scrollWidth),320)
+   await layout.getByRole('button',{name:'Sign in to book'}).click()
+   await layout.waitForURL('**/login?next=*')
+   assert.equal(await layout.getByRole('link',{name:/forgot password|resend verification/i}).count(),0)
+   await loginForm(layout)
+   await layout.getByText('10:00–11:00 IST',{exact:true}).waitFor()
+   await layout.getByRole('button',{name:'Confirm booking',exact:true}).click()
+   await layout.waitForURL('**/booking/mine?confirmed=*')
+   await layout.getByText('Booking confirmed at Greenfield Turf Arena. Pay at the venue.').waitFor()
+   await layout.getByRole('link',{name:/directions/i}).first().waitFor()
+   assert.equal(await layout.evaluate(()=>document.documentElement.scrollWidth),320)
+   await layout.getByRole('button',{name:'Cancel booking',exact:true}).click()
+   await layout.getByRole('button',{name:'Confirm cancellation'}).click()
+   await layout.getByRole('button',{name:'Cancelled',exact:true}).click()
+   await layout.getByText('Cancelled by the player.',{exact:true}).waitFor()
+   const onboarding=await browser.newContext()
+   try {
+    const newcomer=track(await onboarding.newPage())
+    const facilityId=await db.query("SELECT id FROM booking_facilities WHERE name='Browser Turf'")
+    const selection='/booking/'+facilityId.rows[0].id+'?date='+day+'&start=660&duration=60'
+    await newcomer.goto(origin+selection)
+    await newcomer.getByRole('button',{name:'Sign in to book'}).click()
+    await newcomer.getByRole('link',{name:'Create an account'}).click()
+    await newcomer.getByLabel('Full name',{exact:true}).fill('Booking Newcomer')
+    await newcomer.getByLabel('Email',{exact:true}).fill('booking-newcomer@example.test')
+    await newcomer.getByLabel('City',{exact:true}).selectOption('tvm')
+    await newcomer.getByLabel('Password',{exact:true}).fill(fixturePassword)
+    await newcomer.getByLabel('Confirm password',{exact:true}).fill(fixturePassword)
+    await newcomer.getByRole('checkbox').check()
+    await newcomer.getByRole('button',{name:'Create account',exact:true}).click()
+    await newcomer.waitForURL('**/onboarding?next=*')
+    await newcomer.getByLabel(/^City/).selectOption('tvm')
+    await newcomer.getByRole('button',{name:'Continue',exact:true}).click()
+    await newcomer.getByRole('button',{name:'Football',exact:true}).click()
+    for(const heading of ['Set your skill levels','When do you play?','Are you new to this city?','Complete your profile']){
+     await newcomer.getByRole('button',{name:'Continue',exact:true}).click()
+     await newcomer.getByRole('heading',{name:heading,exact:true}).waitFor()
+    }
+    await newcomer.getByRole('button',{name:'Finish profile'}).click()
+    await newcomer.waitForURL(origin+selection)
+    await newcomer.getByRole('button',{name:'Confirm booking',exact:true}).click()
+    await newcomer.waitForURL('**/booking/mine?confirmed=*')
+    const session=await (await onboarding.request.get(origin+'/api/auth/session')).json()
+    assert.equal(session.user.verified,false)
+    assert.equal((await onboarding.request.get(origin+'/api/admin/bookings/setup')).status(),401)
+   } finally {await onboarding.close()}
+   await setup.getByRole('button',{name:'Reservations',exact:true}).click()
+   await setup.getByRole('button',{name:'Record offline reservation',exact:true}).click()
+   const offline=setup.getByRole('dialog',{name:'Record offline reservation'})
+   await offline.getByLabel('Facility',{exact:true}).selectOption({label:'Greenfield Turf Arena · Browser Turf'})
+   await offline.getByLabel('Date (IST)',{exact:true}).fill(day)
+   await offline.getByLabel('Available start time (IST)').selectOption('600')
+   await offline.getByLabel('Guest name').fill('Walk-in player')
+   await offline.getByRole('button',{name:'Save offline reservation'}).click()
+   await setup.getByText('Walk-in player',{exact:true}).waitFor()
+   const site=track(await staff.newPage())
+   await site.goto(origin+'/booking')
+   const nav=site.getByRole('navigation',{name:'Main navigation',exact:true})
+   await nav.getByRole('link',{name:'Booking',exact:true}).waitFor()
+   const links=await nav.getByRole('link').allTextContents()
+   assert.equal(links[links.indexOf('Venues')+1],'Booking')
+   assert.equal(await nav.getByRole('link',{name:'Booking',exact:true}).getAttribute('aria-current'),'page')
+   await setup.getByRole('button',{name:'Log out',exact:true}).click()
+   await setup.waitForURL('**/admin/login')
+   assert.equal((await staff.request.get(origin+'/api/admin/dashboard')).status(),401)
+  } finally {
+   await staff.close()
+   await player.close()
+   localServer.closeAllConnections()
+   await new Promise(resolve=>localServer.close(resolve))
+  }
+ })
  const sitemap=await desktop.request.get(origin+'/sitemap.xml')
  assert.match(await sitemap.text(),new RegExp(origin+'/privacy-policy'))
  assert.doesNotMatch(await sitemap.text(),/\/admin|\/settings/)
@@ -158,7 +304,7 @@ test('player and admin flows run in a browser at desktop and mobile widths',asyn
  const staff=track(await desktop.newPage())
  await staff.goto(origin+'/admin/login')
  assert.equal(await staff.getByRole('button',{name:/demo/i}).count(),0)
- assert.equal(await staff.getByLabel('Work email',{exact:true}).inputValue(),'')
+ assert.equal(await staff.getByLabel('Username or email',{exact:true}).inputValue(),'')
  await loginForm(staff,true)
  await staff.waitForURL('**/admin/dashboard')
  await staff.getByRole('heading',{name:'Matches by sport'}).waitFor()
@@ -167,12 +313,16 @@ test('player and admin flows run in a browser at desktop and mobile widths',asyn
  await staff.getByRole('row').filter({hasText:'Browser Test Football'}).getByRole('button',{name:'Review'}).click()
  await staff.getByRole('button',{name:'Approve match'}).click()
  await staff.getByRole('dialog').waitFor({state:'hidden'})
- await phone.goto(hosted)
+ const publicMatchResponse=await phone.goto(hosted)
+ assert.equal(publicMatchResponse?.status(),200,'An approved match must respond with a public listing.')
  await phone.getByRole('heading',{name:'Browser Test Football'}).waitFor()
  assert.equal(await phone.evaluate(()=>document.documentElement.scrollWidth),320)
  await phone.getByRole('navigation',{name:'Mobile navigation'}).getByRole('link',{name:'Explore'}).click()
  await phone.getByRole('button',{name:'Filters'}).click()
- await phone.getByLabel('Available slots').check()
+ const availableSlots=phone.getByLabel('Available slots')
+ await availableSlots.click()
+ await phone.waitForURL(url=>url.pathname==='/explore'&&url.searchParams.get('slots')==='1')
+ assert.equal(await availableSlots.isChecked(),true)
  await phone.getByRole('button',{name:/Show \d+ matches/}).click()
 
  await staff.getByRole('navigation',{name:'Admin navigation'}).getByRole('link',{name:'Dashboard',exact:true}).click()
@@ -227,6 +377,10 @@ test('player and admin flows run in a browser at desktop and mobile widths',asyn
  await guestMobile.route(mapsScript,route=>route.abort())
  const visitor=await guestMobile.newPage()
  await visitor.goto(origin+'/')
+ await visitor.getByRole('button',{name:'Toggle navigation'}).click()
+ await visitor.getByRole('navigation',{name:'More navigation'}).waitFor()
+ assert.equal(await visitor.locator('.site-header .theme-toggle').count(),0)
+ await visitor.getByRole('button',{name:'Toggle navigation'}).click()
  const footer=visitor.getByRole('navigation',{name:'Footer links'})
  for(const [label,path,heading] of [['About Us','/about','Bringing People Together Through Sports'],['Contact Us','/contact','Get in Touch'],['Privacy Policy','/privacy-policy','Privacy Policy'],['Terms and Conditions','/terms','Terms and Conditions']]){
   await footer.getByRole('link',{name:label,exact:true}).click()
@@ -254,9 +408,9 @@ test('player and admin flows run in a browser at desktop and mobile widths',asyn
  await staff.getByRole('link',{name:/Support Inbox/}).click()
  await staff.getByRole('row').filter({hasText:'Browser support enquiry'}).getByRole('button',{name:'View enquiry'}).click()
  await staff.getByText('I need help opening the match schedule.').waitFor()
- await staff.getByLabel('Reply by email').fill('Thanks for contacting SlotIn.')
- await staff.getByRole('button',{name:'Queue email reply'}).click()
- await staff.getByText('Reply saved and queued for email.').waitFor()
+ await staff.getByLabel('Reply',{exact:true}).fill('Thanks for contacting SlotIn.')
+ await staff.getByRole('button',{name:'Save reply'}).click()
+ await staff.getByText('Reply saved.',{exact:true}).waitFor()
 
  await visitor.goto(origin+'/venues')
  await visitor.getByRole('button',{name:'Map View',exact:true}).click()
@@ -316,8 +470,7 @@ test('player and admin flows run in a browser at desktop and mobile widths',asyn
   await visitor.getByRole('button',{name:'List View',exact:true}).click()
   await visitor.getByRole('button',{name:'Map View',exact:true}).click()
   assert.equal(loads,1)
-  await visitor.getByRole('button',{name:'Toggle navigation'}).click()
-  await visitor.getByRole('group',{name:'Mobile navigation theme'}).getByRole('button',{name:'Dark Mode'}).click()
+  await visitor.emulateMedia({colorScheme:'dark'})
   await visitor.locator('.map-canvas[data-color-scheme="DARK"]').waitFor()
   assert.equal(loads,1)
 
@@ -360,8 +513,12 @@ test('player and admin flows run in a browser at desktop and mobile widths',asyn
    await secondTab.locator('html[data-theme="dark"]').waitFor()
 
    await page.goto(origin+'/settings')
+   const settingsTheme=page.getByRole('group',{name:'Appearance and theme'})
+   await settingsTheme.waitFor()
+   assert.equal(await page.locator('.site-header .theme-toggle').count(),0)
+   assert.deepEqual(await settingsTheme.getByRole('button').allTextContents(),['Light Mode','Dark Mode','System Default'])
    const saved=page.waitForResponse(r=>r.url().endsWith('/api/auth/theme')&&r.request().method()==='PUT')
-   await page.getByRole('group',{name:'Appearance and theme'}).getByRole('button',{name:'Dark Mode'}).click()
+   await settingsTheme.getByRole('button',{name:'Dark Mode'}).click()
    assert.ok((await saved).ok())
    await page.reload()
    await page.locator('html[data-theme="dark"]').waitFor()
@@ -477,11 +634,85 @@ test('player and admin flows run in a browser at desktop and mobile widths',asyn
   } finally {await context.close()}
  })
 
+ await t.test('shared SlotIn logos stay consistent in Light, Dark and System at desktop and 320px',async()=>{
+  await Promise.all([1440,320].map(async width=>{
+   const context=await browser.newContext({viewport:{width,height:850},colorScheme:'dark',reducedMotion:'reduce'})
+   try {
+    const signIn=await context.newPage()
+    const consolePage=await context.newPage()
+    assert.ok((await loginRequest(context.request,true)).ok())
+    await Promise.all([signIn.goto(origin+'/login'),consolePage.goto(origin+'/admin/dashboard')])
+    const picker=signIn.getByRole('group',{name:'Sign-in and registration theme'})
+    const logos=[
+     [signIn.locator('.site-header .brand'),width===320?32:37],
+     [signIn.locator('.footer .brand'),width===320?32:37],
+     [signIn.locator('.auth-form .brand'),100],
+     [consolePage.locator('.admin-sidebar .brand'),width===320?30:37]
+    ]
+    if(width===320)logos.push([signIn.locator('.bottom-nav').getByRole('link',{name:'Home',exact:true}),21])
+    await picker.waitFor()
+    assert.equal(await signIn.locator('.brand-intro').count(),0)
+    async function checkLogos(scheme){
+     await Promise.all([signIn,consolePage].map(tab=>tab.locator(`html[data-theme="${scheme}"]`).waitFor()))
+     for(const [logo,markWidth] of logos){
+      const rendered=await logo.evaluate(element=>{
+       const badge=element.querySelector('.brand-full-logo')
+       const icon=element.querySelector('img, image')
+       const wordmark=element.querySelector('.brand-wordmark')
+       return {asset:icon.getAttribute('src')??icon.getAttribute('href'),
+        slot:wordmark&&getComputedStyle(wordmark).fill,in:wordmark&&getComputedStyle(element.querySelector('.brand-in')).fill,
+        background:getComputedStyle(badge??element).backgroundColor, width:(badge??icon).getBoundingClientRect().width}
+      })
+      assert.equal(rendered.asset,'/slotin-icon.svg')
+      assert.equal(rendered.width,markWidth)
+      if(markWidth!==21){
+       assert.equal(rendered.slot,'rgb(255, 255, 255)')
+       assert.equal(rendered.in,'rgb(25, 191, 139)')
+       assert.ok(contrast(rendered.slot,rendered.background)>=4.5)
+       assert.ok(contrast(rendered.in,rendered.background)>=4.5)
+      }
+     }
+    }
+    await picker.getByRole('button',{name:'Light Mode'}).click()
+    await checkLogos('light')
+    await Promise.all([signIn,consolePage].map(tab=>tab.emulateMedia({colorScheme:'light'})))
+    await picker.getByRole('button',{name:'Dark Mode'}).click()
+    await checkLogos('dark')
+    await picker.getByRole('button',{name:'System Default'}).click()
+    await checkLogos('light')
+    await Promise.all([signIn,consolePage].map(tab=>tab.emulateMedia({colorScheme:'dark'})))
+    await checkLogos('dark')
+   } finally {await context.close()}
+  }))
+ })
+
+ await t.test('opening logo animates once per document and clears before browsing',async()=>{
+  const landing=await browser.newPage({viewport:{width:320,height:850},reducedMotion:'no-preference'})
+  try {
+   await landing.addInitScript(()=>{
+    document.addEventListener('animationstart',event=>{
+     if(event.animationName==='brand-intro-in')document.documentElement.dataset.introPlayed='true'
+    })
+   })
+   await landing.goto(origin+'/')
+   await landing.locator('html[data-intro-played="true"]').waitFor()
+   await landing.locator('.brand-intro').waitFor({state:'detached'})
+   await landing.evaluate(()=>delete document.documentElement.dataset.introPlayed)
+   await landing.getByRole('navigation',{name:'Mobile navigation',exact:true}).getByRole('link',{name:'Explore'}).click()
+   await landing.waitForURL('**/explore')
+   assert.equal(await landing.locator('.brand-intro').count(),0)
+   assert.equal(await landing.locator('html').getAttribute('data-intro-played'),null)
+  } finally {await landing.close()}
+ })
+
  await t.test('public, player and admin pages use both themes at desktop, tablet and mobile widths',async()=>{
-  const publicPages=['/','/explore','/matches/football-five','/venues','/venues/greenfield','/login','/register','/forgot-password',
+  const day=dayKey(Date.now()+3*86400000)
+  const {rows:[facility]}=await db.query("SELECT id FROM booking_facilities WHERE name='Browser Turf'")
+  const bookingDetail='/booking/'+facility.id+'?date='+day
+  const publicPages=['/','/explore','/matches/football-five','/venues','/venues/greenfield','/booking',bookingDetail,'/login','/register','/forgot-password',
    '/verify-email','/reset-password','/about','/contact','/privacy-policy','/terms','/support','/access-denied','/account-restricted','/unknown','/admin/login']
   const playerPages=['/home','/host-match','/my-matches','/matches/football-five/manage','/matches/football-five/chat','/newcomer-zone','/newcomer-pools/pool-1',
-   '/notifications','/profile','/profile/edit','/saved','/settings','/my-reports']
+   '/notifications','/profile','/profile/edit','/saved','/settings','/booking/mine','/my-reports']
   const adminPages=['dashboard','users','matches','venues','categories','newcomer-pools','reports','analytics','announcements','support','settings'].map(name=>'/admin/'+name)
   await Promise.all([1440,800,320].map(async width=>{
    for(const theme of ['light','dark']){
@@ -496,17 +727,50 @@ test('player and admin flows run in a browser at desktop and mobile widths',asyn
       const rendered=await tab.evaluate(()=>({
        theme:document.documentElement.dataset.theme,width:document.documentElement.scrollWidth,
        background:getComputedStyle(document.documentElement).backgroundColor,
-       white:[...document.querySelectorAll('.surface,.listing-card,.auth-shell,.admin-sidebar,.admin-table,.site-header,.bottom-nav,input[type="text"],select')]
-        .some(element=>element.getClientRects().length&&getComputedStyle(element).backgroundColor==='rgb(255, 255, 255)')
+       surfaces:[...document.querySelectorAll('.surface,.listing-card,.auth-shell,.admin-sidebar,.admin-table,.site-header,.bottom-nav')]
+        .filter(element=>element.getClientRects().length).map(element=>getComputedStyle(element).backgroundColor)
       }))
       const label=`${route} at ${width}px in ${theme}`
       assert.equal(rendered.theme,theme,label)
       assert.equal(rendered.width,width,label)
-      assert.equal(rendered.background,theme==='dark'?'rgb(16, 15, 36)':'rgb(245, 244, 251)',label)
-      if(theme==='dark')assert.equal(rendered.white,false,label)
-      assert.ok(new URL(tab.url()).pathname===route||route==='/support',label+' redirected unexpectedly')
+      assert.equal(rendered.background,theme==='dark'?'rgb(5, 5, 5)':'rgb(246, 247, 246)',label)
+      const surfaces=theme==='dark'?['rgb(22, 22, 22)','rgb(8, 8, 8)']:['rgb(255, 255, 255)']
+      for(const surface of rendered.surfaces)assert.ok(surfaces.includes(surface),`${label} has surface ${surface}`)
+      assert.ok(new URL(tab.url()).pathname===new URL(route,origin).pathname||route==='/support',label+' redirected unexpectedly')
      }
      for(const route of publicPages)await visit(route)
+     if(width!==800){
+      await visit('/')
+      const hero=tab.locator('.hero')
+      const accent=await hero.locator('h1 span').evaluate(element=>getComputedStyle(element).color)
+      assert.equal(accent,theme==='dark'?'rgb(255, 255, 255)':'rgb(52, 211, 153)')
+      assert.equal(await hero.locator('h1').evaluate(element=>getComputedStyle(element).color),theme==='dark'?'rgb(173, 173, 173)':'rgb(255, 255, 255)')
+      const primary=hero.getByRole('link',{name:'Find a Match'})
+      await tab.keyboard.press('Tab')
+      assert.equal(await tab.locator('.skip').evaluate(element=>element.matches(':focus-visible')),true)
+      await primary.focus()
+      assert.equal(await primary.evaluate(element=>getComputedStyle(element).outlineStyle),'solid')
+      await checkTextContrast(primary)
+      const primaryDefault=await primary.evaluate(element=>getComputedStyle(element).backgroundColor)
+      await primary.hover()
+      await tab.waitForFunction(color=>getComputedStyle(document.querySelector('.hero .btn-primary')).backgroundColor!==color,primaryDefault)
+      await checkTextContrast(primary)
+      if(width===320){
+       await tab.getByRole('button',{name:'Toggle navigation'}).click()
+       const active=tab.getByRole('navigation',{name:'More navigation'}).getByRole('link',{name:'Home',exact:true})
+       assert.equal(await active.getAttribute('aria-current'),'page')
+       await checkTextContrast(active)
+       assert.equal(await tab.evaluate(()=>document.documentElement.scrollWidth),320)
+      }
+      await visit(bookingDetail+'&start=0')
+      await checkTextContrast(tab.getByRole('status').filter({hasText:'This selection is unavailable'}))
+      await checkTextContrast(tab.locator('.booking-slots .booked').first())
+      await checkTextContrast(tab.locator('.booking-slots .closed').first())
+      const slot=tab.getByRole('button',{name:/available$/}).first()
+      await slot.click()
+      assert.equal(await slot.getAttribute('aria-pressed'),'true')
+      await checkTextContrast(slot)
+     }
      const signup=await context.request.post(origin+'/api/auth/register',{data:{name:'Theme Onboarding',email:`theme-${width}-${theme}@example.test`,city_id:'tvm',password:'ThemeTest!2026',terms:true}})
      assert.equal(signup.status(),201)
      const email=`theme-${width}-${theme}@example.test`
@@ -518,6 +782,7 @@ test('player and admin flows run in a browser at desktop and mobile widths',asyn
      for(const route of playerPages)await visit(route)
      assert.ok((await loginRequest(context.request,true)).ok())
      for(const route of adminPages)await visit(route)
+     await visit('/admin/dashboard?section=bookings')
     }finally{await context.close()}
    }
   }))
